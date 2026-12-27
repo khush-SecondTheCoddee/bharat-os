@@ -164,9 +164,9 @@ public final class HomeShellView extends FrameLayout {
             @Override
             public void onClick(View v) { listener.onOpenApp("apks"); }
         }), chipLp(8));
-        quickRow.addView(quickChip("Linux Shell", Theme.VIOLET, new OnClickListener() {
+        quickRow.addView(quickChip("GitHub OTA", Theme.EMERALD, new OnClickListener() {
             @Override
-            public void onClick(View v) { listener.onOpenApp("image"); }
+            public void onClick(View v) { listener.onOpenApp("ota"); }
         }), chipLp(0));
         content.addView(quickRow, qLp);
 
@@ -191,6 +191,50 @@ public final class HomeShellView extends FrameLayout {
                 }
             }
             content.addView(row, rLp);
+        }
+
+        // Installed APKs inside Bharat-OS /data/app/
+        List<org.bharatos.sandbox.os.ApkManager.ApkRecord> installedApks = kernel.apks.listRecords();
+        if (!installedApks.isEmpty()) {
+            TextView apkHdr = Theme.label(ctx, "Installed OS Apps (/data/app/)", 12, Theme.SAFFRON, true);
+            LinearLayout.LayoutParams ahLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            ahLp.topMargin = Theme.dp(ctx, 6);
+            ahLp.bottomMargin = Theme.dp(ctx, 8);
+            content.addView(apkHdr, ahLp);
+
+            for (int i = 0; i < installedApks.size(); i += 3) {
+                LinearLayout row = new LinearLayout(ctx);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                rLp.bottomMargin = Theme.dp(ctx, 11);
+                for (int j = 0; j < 3; j++) {
+                    int idx = i + j;
+                    if (idx < installedApks.size()) {
+                        final org.bharatos.sandbox.os.ApkManager.ApkRecord rec = installedApks.get(idx);
+                        boolean hostLive = kernel.apks.isInstalledOnHost(rec.packageName);
+                        String code = rec.label.isEmpty() ? "AK" : rec.label.substring(0, Math.min(2, rec.label.length())).toUpperCase(Locale.US);
+                        BharatKernel.SandboxApp pseudo = new BharatKernel.SandboxApp(
+                                "apk:" + rec.packageName, rec.label, code, rec.packageName,
+                                hostLive ? Theme.EMERALD : Theme.CYAN, 200 + idx, hostLive);
+                        row.addView(appTile(pseudo, new OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                Intent li = kernel.apks.buildLaunchIntent(rec.packageName);
+                                if (li != null) {
+                                    ctx.startActivity(li);
+                                } else {
+                                    listener.onOpenApp("apks");
+                                }
+                            }
+                        }), tileLp(j < 2 ? 10 : 0));
+                    } else {
+                        row.addView(new View(ctx), tileLp(0));
+                    }
+                }
+                content.addView(row, rLp);
+            }
         }
 
         scroll.addView(content);

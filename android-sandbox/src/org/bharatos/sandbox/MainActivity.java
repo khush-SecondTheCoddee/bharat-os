@@ -14,6 +14,7 @@ import android.widget.Toast;
 import org.bharatos.sandbox.os.ApkManager;
 import org.bharatos.sandbox.os.BharatKernel;
 import org.bharatos.sandbox.os.ImageManager;
+import org.bharatos.sandbox.os.OtaManager;
 import org.bharatos.sandbox.ui.BharatWebViewActivity;
 import org.bharatos.sandbox.ui.BootView;
 import org.bharatos.sandbox.ui.HomeShellView;
@@ -25,6 +26,7 @@ import org.bharatos.sandbox.ui.apps.AppSandboxView;
 import org.bharatos.sandbox.ui.apps.CalculatorView;
 import org.bharatos.sandbox.ui.apps.FirewallView;
 import org.bharatos.sandbox.ui.apps.ImageRunnerView;
+import org.bharatos.sandbox.ui.apps.OtaUpdaterView;
 import org.bharatos.sandbox.ui.apps.SecureNotesView;
 import org.bharatos.sandbox.ui.apps.SecurityCenterView;
 import org.bharatos.sandbox.ui.apps.SettingsView;
@@ -32,9 +34,9 @@ import org.bharatos.sandbox.ui.apps.TerminalView;
 import org.bharatos.sandbox.ui.apps.VaultFilesView;
 
 /**
- * Bharat-OS v4.0 Emulator Activity.
- * - Pure upload-first OS loader (zero bundled OS image).
- * - Modern Android-style shell with Control Center, Recents, Linux rootfs console, & APK Manager.
+ * Bharat-OS v5.0 Emulator Activity.
+ * - Pure upload-first OS loader + one-tap GitHub HTTPS OTA downloader.
+ * - In-OS /data/app/ APK installation, permission auditing, & ART handoff.
  */
 public final class MainActivity extends Activity {
     private static final int REQ_PICK_IMAGE = 4001;
@@ -91,11 +93,84 @@ public final class MainActivity extends Activity {
         inSubApp = false;
         booted = false;
         kernel.lock();
-        activeGateView = new ImageUploadGateView(this, new Runnable() {
-            @Override
-            public void run() { openPicker(REQ_PICK_IMAGE); }
-        });
+        activeGateView = new ImageUploadGateView(this,
+                new Runnable() {
+                    @Override
+                    public void run() { openPicker(REQ_PICK_IMAGE); }
+                },
+                new Runnable() {
+                    @Override
+                    public void run() { startGateOtaDownload(); }
+                });
         setScreen(activeGateView);
+    }
+
+    private void startGateOtaDownload() {
+        final ImageUploadGateView gate = activeGateView;
+        if (gate == null) return;
+        gate.setBusy(true);
+        gate.setProgress(0);
+        gate.setStatus("Connecting to GitHub OTA channel…", false);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    final OtaManager.ChannelInfo info = kernel.ota.fetchChannel();
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (activeGateView != null) {
+                                activeGateView.setStatus("Downloading Bharat-OS v" + info.osVersionName + "…", false);
+                            }
+                        }
+                    });
+                    final ImageManager.ImportResult res = kernel.ota.downloadAndInstallOsImage(
+                            info, kernel.images, 0, true, new OtaManager.ProgressListener() {
+                                @Override
+                                public void onProgress(final long done, final long total) {
+                                    final int pct = total > 0 ? (int) ((done * 100L) / total) : 0;
+                                    runOnUiThread(new Runnable() {
+                                        @Override
+                                        public void run() {
+                                            if (activeGateView != null) {
+                                                activeGateView.setProgress(pct);
+                                                activeGateView.setStatus("Downloading OS… " + pct + "%", false);
+                                            }
+                                        }
+                                    });
+                                }
+                            });
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (activeGateView != null) {
+                                activeGateView.setBusy(false);
+                                activeGateView.setProgress(-1);
+                                if (res.success) {
+                                    kernel.apks.syncOsPackageRegistry();
+                                    kernel.log("OTA", "Bootstrapped OS v" + info.osVersionName + " via GitHub OTA");
+                                    activeGateView.setStatus(res.message, false);
+                                    showBoot();
+                                } else {
+                                    activeGateView.setStatus(res.message, true);
+                                }
+                            }
+                        }
+                    });
+                } catch (final Exception e) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (activeGateView != null) {
+                                activeGateView.setBusy(false);
+                                activeGateView.setProgress(-1);
+                                activeGateView.setStatus("GitHub OTA failed: " + e.getMessage(), true);
+                            }
+                        }
+                    });
+                }
+            }
+        }).start();
     }
 
     private void showBoot() {
@@ -204,6 +279,7 @@ public final class MainActivity extends Activity {
                             if (wasOnGate && activeGateView != null) {
                                 activeGateView.setBusy(false);
                                 if (res.success) {
+                                    kernel.apks.syncOsPackageRegistry();
                                     kernel.log("IMG", "Loaded " + name);
                                     activeGateView.setStatus(res.message, false);
                                     Toast.makeText(MainActivity.this, "OS Image Loaded — Booting…", Toast.LENGTH_SHORT).show();
@@ -224,12 +300,12 @@ public final class MainActivity extends Activity {
                 public void run() {
                     try {
                         final ApkManager.ApkRecord rec = kernel.apks.importAndAuditApk(uri, name);
-                        kernel.log("APK", "Audited " + rec.packageName + " (risk=" + rec.riskLevel + ")");
+                        kernel.log("APK", "Installed " + rec.packageName + " -> " + rec.osInstallPath);
                         runOnUiThread(new Runnable() {
                             @Override
                             public void run() {
                                 Toast.makeText(MainActivity.this,
-                                        "Audited " + rec.label + " • Risk: " + rec.riskLevel, Toast.LENGTH_SHORT).show();
+                                        "Installed " + rec.label + " into " + rec.osInstallPath, Toast.LENGTH_SHORT).show();
                                 if (activeApkView != null) activeApkView.refresh();
                             }
                         });
@@ -259,6 +335,12 @@ public final class MainActivity extends Activity {
         inSubApp = true;
         kernel.markRunning(id, true);
         switch (id) {
+            case "ota":
+                setScreen(new OtaUpdaterView(this, kernel, back, new Runnable() {
+                    @Override
+                    public void run() { showBoot(); }
+                }));
+                break;
             case "apks":
                 activeApkView = new ApkStoreView(this, kernel, back, new Runnable() {
                     @Override

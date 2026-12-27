@@ -71,6 +71,7 @@ public final class ImageManager {
     public long getLoadedBlocks() { return prefs.getLong("img_blocks", 0); }
     public long getLoadedInodes() { return prefs.getLong("img_inodes", 0); }
     public long getLoadedSizeBytes() { return prefs.getLong("img_size", 0); }
+    public long getLoadedVersionCode() { return prefs.getLong("img_version_code", 0); }
     public String getLoadedVerifyStatus() { return prefs.getString("img_verify", "Unverified"); }
     public File getRootfsDir() { return rootfsDir; }
 
@@ -80,6 +81,27 @@ public final class ImageManager {
         rootfsDir.mkdirs();
         imageStoreDir.mkdirs();
         prefs.edit().clear().apply();
+    }
+
+    public synchronized ImportResult importLocalFile(File localFile, String displayName, long fallbackVersionCode) {
+        String name = (displayName == null || displayName.trim().isEmpty()) ? localFile.getName() : displayName.trim();
+        File baseDir = ctx.getNoBackupFilesDir();
+        File stagingDir = new File(baseDir, "bharatos_staging");
+        File tempImg = new File(stagingDir, "pending.img");
+        File tempRootfs = new File(stagingDir, "rootfs_tmp");
+        try {
+            ensureDir(imageStoreDir);
+            ensureDir(rootfsDir);
+            deleteRecursive(stagingDir);
+            ensureDir(stagingDir);
+            ensureDir(tempRootfs);
+            try (InputStream raw = new FileInputStream(localFile)) {
+                return importZipStream(raw, name, tempImg, tempRootfs, stagingDir, fallbackVersionCode);
+            }
+        } catch (Exception e) {
+            deleteRecursive(stagingDir);
+            return new ImportResult(false, "OTA import error: " + e.getMessage());
+        }
     }
 
     public synchronized ImportResult importImageUri(Uri uri, String displayName) {
@@ -100,7 +122,10 @@ public final class ImageManager {
 
             boolean looksLikeZip = lower.endsWith(".zip") || isZipUri(uri);
             if (looksLikeZip) {
-                return importZip(uri, name, tempImg, tempRootfs, stagingDir);
+                try (InputStream raw = ctx.getContentResolver().openInputStream(uri)) {
+                    if (raw == null) return new ImportResult(false, "Could not open selected ZIP file.");
+                    return importZipStream(raw, name, tempImg, tempRootfs, stagingDir, 0);
+                }
             } else {
                 return importRawImg(uri, name, tempImg, stagingDir);
             }
@@ -170,37 +195,36 @@ public final class ImageManager {
         return new ImportResult(true, "Loaded valid ext4 image: " + name + "\n" + sb.summary);
     }
 
-    private ImportResult importZip(Uri uri, String name, File tempImg, File tempRootfs, File stagingDir) throws Exception {
+    private ImportResult importZipStream(InputStream raw, String name, File tempImg, File tempRootfs,
+                                         File stagingDir, long fallbackVersionCode) throws Exception {
         boolean foundImg = false;
         boolean foundRootfs = false;
         int rootfsCount = 0;
         String imgSha = "";
         long imgSize = 0;
+        long versionCode = fallbackVersionCode;
         Ext4Inspector.SuperblockInfo sb = null;
         String manifestJson = null;
 
-        try (InputStream raw = ctx.getContentResolver().openInputStream(uri)) {
-            if (raw == null) return new ImportResult(false, "Could not open selected ZIP file.");
-            try (ZipInputStream zis = new ZipInputStream(raw)) {
-                ZipEntry entry;
-                while ((entry = zis.getNextEntry()) != null) {
-                    String entryName = new File(entry.getName()).getName();
-                    String entryLower = entryName.toLowerCase(Locale.US);
-                    if (!entry.isDirectory()) {
-                        if (entryLower.endsWith(".img")) {
-                            imgSha = copyStreamAndHash(zis, tempImg);
-                            imgSize = tempImg.length();
-                            sb = Ext4Inspector.inspectFile(tempImg);
-                            foundImg = true;
-                        } else if ("rootfs.tar".equals(entryLower)) {
-                            rootfsCount = extractTarSafely(zis, tempRootfs);
-                            foundRootfs = rootfsCount > 0;
-                        } else if ("manifest.json".equals(entryLower)) {
-                            manifestJson = readStreamLimited(zis, 64 * 1024);
-                        }
+        try (ZipInputStream zis = new ZipInputStream(raw)) {
+            ZipEntry entry;
+            while ((entry = zis.getNextEntry()) != null) {
+                String entryName = new File(entry.getName()).getName();
+                String entryLower = entryName.toLowerCase(Locale.US);
+                if (!entry.isDirectory()) {
+                    if (entryLower.endsWith(".img")) {
+                        imgSha = copyStreamAndHash(zis, tempImg);
+                        imgSize = tempImg.length();
+                        sb = Ext4Inspector.inspectFile(tempImg);
+                        foundImg = true;
+                    } else if ("rootfs.tar".equals(entryLower)) {
+                        rootfsCount = extractTarSafely(zis, tempRootfs);
+                        foundRootfs = rootfsCount > 0;
+                    } else if ("manifest.json".equals(entryLower)) {
+                        manifestJson = readStreamLimited(zis, 64 * 1024);
                     }
-                    zis.closeEntry();
                 }
+                zis.closeEntry();
             }
         }
 
@@ -220,6 +244,9 @@ public final class ImageManager {
             JSONObject mo = new JSONObject(manifestJson);
             String expectedSha = mo.optString("payload_sha256", "");
             long expectedBytes = mo.optLong("payload_bytes", -1);
+            if (mo.optLong("version_code", 0) > 0) {
+                versionCode = mo.optLong("version_code", fallbackVersionCode);
+            }
             if (!expectedSha.isEmpty()) {
                 if (!expectedSha.equalsIgnoreCase(imgSha) || (expectedBytes > 0 && expectedBytes != imgSize)) {
                     deleteRecursive(stagingDir);
@@ -227,6 +254,22 @@ public final class ImageManager {
                             "Integrity FAILED: .img SHA-256/size does not match manifest.json!");
                 }
                 verifyStatus = "Manifest SHA-256 MATCH (" + mo.optString("version_name", "?") + ")";
+            }
+        }
+
+        // Preserve any user-installed APKs under /data/app/ across OS image updates!
+        File savedDataApp = new File(stagingDir, "saved_data_app");
+        File oldDataApp = new File(rootfsDir, "data/app");
+        File savedPkgsJson = new File(stagingDir, "saved_packages.json");
+        File oldPkgsJson = new File(rootfsDir, "etc/bharat-os/packages.json");
+        boolean hasSavedApps = false;
+        if (oldDataApp.exists() && oldDataApp.isDirectory()) {
+            copyDirRecursive(oldDataApp, savedDataApp);
+            hasSavedApps = true;
+        }
+        if (oldPkgsJson.exists()) {
+            try (FileInputStream fis = new FileInputStream(oldPkgsJson)) {
+                copyStreamAndHash(fis, savedPkgsJson);
             }
         }
 
@@ -239,6 +282,17 @@ public final class ImageManager {
             }
         } else {
             ensureDir(rootfsDir);
+        }
+
+        // Restore preserved /data/app/ and packages.json
+        if (hasSavedApps) {
+            copyDirRecursive(savedDataApp, new File(rootfsDir, "data/app"));
+        }
+        if (savedPkgsJson.exists()) {
+            ensureDir(new File(rootfsDir, "etc/bharat-os"));
+            try (FileInputStream fis = new FileInputStream(savedPkgsJson)) {
+                copyStreamAndHash(fis, new File(rootfsDir, "etc/bharat-os/packages.json"));
+            }
         }
 
         deleteRecursive(imageStoreDir);
@@ -273,6 +327,7 @@ public final class ImageManager {
                 .putLong("img_blocks", sb != null ? sb.blockCount : 0)
                 .putLong("img_inodes", sb != null ? sb.inodeCount : 0)
                 .putLong("img_size", imgSize)
+                .putLong("img_version_code", versionCode)
                 .putString("img_verify", verifyStatus)
                 .apply();
 
@@ -392,6 +447,27 @@ public final class ImageManager {
                         + "RootFS : " + (hasRootfsExtracted() ? "mounted" : "metadata-only (upload .zip for full rootfs)");
             case "os-release":
                 return readRootfsFile("/etc/bharat-os/os-release");
+            case "pm":
+                if (arg.startsWith("list")) {
+                    File pf = new File(rootfsDir, "etc/bharat-os/packages.json");
+                    if (!pf.exists()) return "(no APKs installed in /data/app/)";
+                    try {
+                        org.json.JSONArray arr = new org.json.JSONArray(readFileText(pf));
+                        if (arr.length() == 0) return "(no APKs installed in /data/app/)";
+                        StringBuilder out = new StringBuilder();
+                        for (int i = 0; i < arr.length(); i++) {
+                            JSONObject o = arr.getJSONObject(i);
+                            if (i > 0) out.append('\n');
+                            out.append("package:").append(o.optString("package"))
+                                    .append("  [").append(o.optString("path")).append("]  risk=")
+                                    .append(o.optString("risk"));
+                        }
+                        return out.toString();
+                    } catch (Exception e) {
+                        return "pm error: " + e.getMessage();
+                    }
+                }
+                return "usage: pm list";
             case "policy":
                 return readRootfsFile("/etc/bharat-os/policy.json");
             case "a53":

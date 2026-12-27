@@ -12,8 +12,10 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -25,15 +27,19 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
- * Real Android APK Inspector, Permission Security Auditor, Installer Handoff, and App Registry.
- * - Imports any .apk via SAF (zero storage permissions).
+ * Bharat-OS In-OS APK Manager & Security Auditor.
+ * - Installs imported APKs directly into Bharat-OS rootfs at /data/app/<package>/
+ *   (base.apk, package.json, plus optional extracted assets/ for HTML5 hybrid APKs).
+ * - Syncs package registry into /etc/bharat-os/packages.json inside the mounted OS image.
  * - Audits manifest permissions, ARM64 ABI compatibility, signing presence, and SHA-256.
- * - Hands off cleanly to Samsung One UI / Android Package Installer via ApkFileProvider.
+ * - Note: Native Dalvik/DEX execution on stock One UI (Knox 0x0) hands off to Android ART
+ *   via ApkFileProvider -> One UI Package Installer.
  */
 public final class ApkManager {
     public static final class ApkRecord {
         public final String id;
         public final String stagedFileName;
+        public final String osInstallPath;
         public final String packageName;
         public final String label;
         public final String versionName;
@@ -44,20 +50,22 @@ public final class ApkManager {
         public final String sha256;
         public final boolean arm64Ready;
         public final boolean hasDex;
+        public final boolean hasWebEntry;
         public final boolean signedMetaInf;
-        public final int riskScore; // 0 (safest) .. 100 (highest risk)
-        public final String riskLevel; // LOW, MEDIUM, HIGH, CRITICAL
+        public final int riskScore;
+        public final String riskLevel;
         public final List<String> permissions;
         public final List<String> highRiskPermissions;
         public final long importedAt;
 
-        public ApkRecord(String id, String stagedFileName, String packageName, String label,
-                         String versionName, long versionCode, int minSdk, int targetSdk,
+        public ApkRecord(String id, String stagedFileName, String osInstallPath, String packageName,
+                         String label, String versionName, long versionCode, int minSdk, int targetSdk,
                          long sizeBytes, String sha256, boolean arm64Ready, boolean hasDex,
-                         boolean signedMetaInf, int riskScore, String riskLevel,
+                         boolean hasWebEntry, boolean signedMetaInf, int riskScore, String riskLevel,
                          List<String> permissions, List<String> highRiskPermissions, long importedAt) {
             this.id = id;
             this.stagedFileName = stagedFileName;
+            this.osInstallPath = osInstallPath;
             this.packageName = packageName;
             this.label = label;
             this.versionName = versionName;
@@ -68,6 +76,7 @@ public final class ApkManager {
             this.sha256 = sha256;
             this.arm64Ready = arm64Ready;
             this.hasDex = hasDex;
+            this.hasWebEntry = hasWebEntry;
             this.signedMetaInf = signedMetaInf;
             this.riskScore = riskScore;
             this.riskLevel = riskLevel;
@@ -102,11 +111,13 @@ public final class ApkManager {
     private final Context ctx;
     private final SharedPreferences prefs;
     private final File apkDir;
+    private final File rootfsDir;
 
     public ApkManager(Context context) {
         this.ctx = context.getApplicationContext();
         this.prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         this.apkDir = new File(ctx.getNoBackupFilesDir(), "bharatos_apks");
+        this.rootfsDir = new File(ctx.getNoBackupFilesDir(), "bharatos_rootfs");
         if (!apkDir.exists()) apkDir.mkdirs();
     }
 
@@ -126,19 +137,25 @@ public final class ApkManager {
             if (in == null) throw new IllegalArgumentException("Could not open selected APK URI");
             sha = copyAndHash(in, dst);
         }
+        return installStagedApkIntoOs(id, stagedName, safeBase, dst, sha);
+    }
 
-        // Inspect ZIP structure for real DEX, ARM64 native libs, and META-INF signature
+    public synchronized ApkRecord installStagedApkIntoOs(String id, String stagedName,
+                                                         String safeBase, File dst, String sha) throws Exception {
         boolean hasDex = false;
         boolean hasAnyNativeLib = false;
         boolean hasArm64 = false;
         boolean hasManifest = false;
         boolean hasMetaSig = false;
-        try (ZipInputStream zis = new ZipInputStream(new java.io.FileInputStream(dst))) {
+        boolean hasWebEntry = false;
+
+        try (ZipInputStream zis = new ZipInputStream(new FileInputStream(dst))) {
             ZipEntry e;
             while ((e = zis.getNextEntry()) != null) {
                 String n = e.getName();
                 if ("AndroidManifest.xml".equals(n)) hasManifest = true;
                 if (n.endsWith(".dex")) hasDex = true;
+                if ("assets/index.html".equals(n) || "assets/www/index.html".equals(n)) hasWebEntry = true;
                 if (n.startsWith("lib/") && n.endsWith(".so")) {
                     hasAnyNativeLib = true;
                     if (n.startsWith("lib/arm64-v8a/")) hasArm64 = true;
@@ -156,12 +173,11 @@ public final class ApkManager {
 
         boolean arm64Ready = !hasAnyNativeLib || hasArm64;
 
-        // Parse real Android package archive info
         PackageManager pm = ctx.getPackageManager();
-        int flags = PackageManager.GET_PERMISSIONS;
-        PackageInfo pi = pm.getPackageArchiveInfo(dst.getAbsolutePath(), flags);
+        PackageInfo pi = pm.getPackageArchiveInfo(dst.getAbsolutePath(), PackageManager.GET_PERMISSIONS);
 
-        String pkg = "unknown.package";
+        String pkg = safeBase.replace(".apk", "").toLowerCase(Locale.US);
+        if (!pkg.contains(".")) pkg = "local.bharat." + pkg.replaceAll("[^a-z0-9_]", "_");
         String label = safeBase.replace(".apk", "");
         String verName = "?";
         long verCode = 0;
@@ -193,29 +209,64 @@ public final class ApkManager {
             }
         }
 
-        // Compute honest security risk score (0 = safest, 100 = high risk)
         int risk = Math.min(100, highRisk.size() * 14);
         if (!hasMetaSig) risk = Math.min(100, risk + 15);
         if (targetSdk > 0 && targetSdk < 29) risk = Math.min(100, risk + 18);
         if (!arm64Ready) risk = Math.min(100, risk + 10);
         String riskLevel = risk >= 65 ? "CRITICAL" : risk >= 40 ? "HIGH" : risk >= 18 ? "MEDIUM" : "LOW";
 
-        ApkRecord rec = new ApkRecord(id, stagedName, pkg, label, verName, verCode, minSdk, targetSdk,
-                dst.length(), sha, arm64Ready, hasDex, hasMetaSig, risk, riskLevel,
-                perms, highRisk, System.currentTimeMillis());
+        // ACTUALLY install inside Bharat-OS rootfs under /data/app/<pkg>/
+        String safePkgDirName = pkg.replaceAll("[^a-zA-Z0-9._-]", "_");
+        String osInstallPath = "/data/app/" + safePkgDirName;
+        File pkgDir = new File(rootfsDir, "data/app/" + safePkgDirName);
+        if (!pkgDir.exists()) pkgDir.mkdirs();
+
+        // Copy base.apk into /data/app/<pkg>/base.apk
+        File baseApk = new File(pkgDir, "base.apk");
+        try (FileInputStream fis = new FileInputStream(dst)) {
+            copyAndHash(fis, baseApk);
+        }
+
+        // If hybrid HTML5 assets exist, safely extract assets/ into /data/app/<pkg>/web_assets/
+        if (hasWebEntry) {
+            extractWebAssetsSafely(dst, new File(pkgDir, "web_assets"));
+        }
+
+        ApkRecord rec = new ApkRecord(id, stagedName, osInstallPath, pkg, label, verName, verCode,
+                minSdk, targetSdk, dst.length(), sha, arm64Ready, hasDex, hasWebEntry, hasMetaSig,
+                risk, riskLevel, perms, highRisk, System.currentTimeMillis());
+
+        // Write /data/app/<pkg>/package.json
+        writeText(new File(pkgDir, "package.json"), toJson(rec).toString(2) + "\n");
         saveRecord(rec);
+        syncOsPackageRegistry();
         return rec;
     }
 
+    public File getWebEntryFile(ApkRecord rec) {
+        if (rec == null || !rec.hasWebEntry) return null;
+        File dir = new File(rootfsDir, rec.osInstallPath.replaceFirst("^/+", "") + "/web_assets");
+        File a = new File(dir, "index.html");
+        if (a.exists()) return a;
+        File b = new File(dir, "www/index.html");
+        return b.exists() ? b : null;
+    }
+
+    public File getApkDir() { return apkDir; }
+
     public boolean isInstalledOnHost(String packageName) {
-        if (packageName == null || packageName.isEmpty() || "unknown.package".equals(packageName)) {
+        if (packageName == null || packageName.isEmpty() || packageName.startsWith("local.bharat.")) {
             return false;
         }
         return ctx.getPackageManager().getLaunchIntentForPackage(packageName) != null;
     }
 
     public Intent buildInstallIntent(ApkRecord rec) {
-        Uri contentUri = ApkFileProvider.uriForFileName(rec.stagedFileName);
+        return buildInstallIntentForFileName(rec.stagedFileName);
+    }
+
+    public Intent buildInstallIntentForFileName(String fileName) {
+        Uri contentUri = ApkFileProvider.uriForFileName(fileName);
         Intent intent = new Intent(Intent.ACTION_VIEW);
         intent.setDataAndType(contentUri, "application/vnd.android.package-archive");
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -247,11 +298,36 @@ public final class ApkManager {
             if (r.id.equals(id)) {
                 File f = new File(apkDir, r.stagedFileName);
                 if (f.exists()) f.delete();
+                if (r.osInstallPath != null && r.osInstallPath.startsWith("/data/app/")) {
+                    deleteRecursive(new File(rootfsDir, r.osInstallPath.substring(1)));
+                }
             } else {
                 out.put(toJson(r));
             }
         }
         prefs.edit().putString("records", out.toString()).apply();
+        syncOsPackageRegistry();
+    }
+
+    public synchronized void syncOsPackageRegistry() {
+        try {
+            File etcDir = new File(rootfsDir, "etc/bharat-os");
+            if (!etcDir.exists()) etcDir.mkdirs();
+            JSONArray arr = new JSONArray();
+            for (ApkRecord r : listRecords()) {
+                JSONObject o = new JSONObject();
+                o.put("package", r.packageName);
+                o.put("label", r.label);
+                o.put("version", r.versionName);
+                o.put("path", r.osInstallPath);
+                o.put("risk", r.riskLevel);
+                o.put("sha256", r.sha256);
+                o.put("host_installed", isInstalledOnHost(r.packageName));
+                arr.put(o);
+            }
+            writeText(new File(etcDir, "packages.json"), arr.toString(2) + "\n");
+        } catch (Exception ignored) {
+        }
     }
 
     private void saveRecord(ApkRecord rec) {
@@ -259,7 +335,7 @@ public final class ApkManager {
         JSONArray out = new JSONArray();
         out.put(toJson(rec));
         for (ApkRecord r : list) {
-            if (!r.sha256.equals(rec.sha256)) out.put(toJson(r));
+            if (!r.packageName.equals(rec.packageName)) out.put(toJson(r));
         }
         prefs.edit().putString("records", out.toString()).apply();
     }
@@ -269,6 +345,7 @@ public final class ApkManager {
         try {
             o.put("id", r.id);
             o.put("staged", r.stagedFileName);
+            o.put("osPath", r.osInstallPath);
             o.put("pkg", r.packageName);
             o.put("label", r.label);
             o.put("verName", r.versionName);
@@ -279,6 +356,7 @@ public final class ApkManager {
             o.put("sha", r.sha256);
             o.put("arm64", r.arm64Ready);
             o.put("dex", r.hasDex);
+            o.put("web", r.hasWebEntry);
             o.put("sig", r.signedMetaInf);
             o.put("risk", r.riskScore);
             o.put("riskLvl", r.riskLevel);
@@ -297,13 +375,64 @@ public final class ApkManager {
         List<String> hr = new ArrayList<>();
         JSONArray ha = o.optJSONArray("highRisk");
         if (ha != null) for (int i = 0; i < ha.length(); i++) hr.add(ha.getString(i));
+        String pkg = o.getString("pkg");
         return new ApkRecord(
-                o.getString("id"), o.getString("staged"), o.getString("pkg"), o.getString("label"),
+                o.getString("id"), o.getString("staged"),
+                o.optString("osPath", "/data/app/" + pkg),
+                pkg, o.getString("label"),
                 o.optString("verName", "?"), o.optLong("verCode", 0), o.optInt("minSdk", 0),
                 o.optInt("targetSdk", 0), o.optLong("size", 0), o.optString("sha", ""),
-                o.optBoolean("arm64", true), o.optBoolean("dex", true), o.optBoolean("sig", false),
-                o.optInt("risk", 0), o.optString("riskLvl", "LOW"), perms, hr, o.optLong("at", 0)
+                o.optBoolean("arm64", true), o.optBoolean("dex", true), o.optBoolean("web", false),
+                o.optBoolean("sig", false), o.optInt("risk", 0), o.optString("riskLvl", "LOW"),
+                perms, hr, o.optLong("at", 0)
         );
+    }
+
+    private static void extractWebAssetsSafely(File apkFile, File dstDir) {
+        try {
+            if (!dstDir.exists()) dstDir.mkdirs();
+            String base = dstDir.getCanonicalPath() + File.separator;
+            try (ZipInputStream zis = new ZipInputStream(new FileInputStream(apkFile))) {
+                ZipEntry e;
+                byte[] buf = new byte[8192];
+                while ((e = zis.getNextEntry()) != null) {
+                    String n = e.getName();
+                    if (!e.isDirectory() && n.startsWith("assets/")) {
+                        String rel = n.substring("assets/".length());
+                        File out = new File(dstDir, rel);
+                        if (out.getCanonicalPath().startsWith(base)) {
+                            File p = out.getParentFile();
+                            if (p != null) p.mkdirs();
+                            try (FileOutputStream fos = new FileOutputStream(out)) {
+                                int r;
+                                while ((r = zis.read(buf)) > 0) fos.write(buf, 0, r);
+                            }
+                        }
+                    }
+                    zis.closeEntry();
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static void writeText(File f, String content) {
+        try {
+            File p = f.getParentFile();
+            if (p != null && !p.exists()) p.mkdirs();
+            try (FileOutputStream fos = new FileOutputStream(f)) {
+                fos.write(content.getBytes(StandardCharsets.UTF_8));
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static void deleteRecursive(File f) {
+        if (f == null || !f.exists()) return;
+        File[] items = f.listFiles();
+        if (items != null) for (File c : items) deleteRecursive(c);
+        //noinspection ResultOfMethodCallIgnored
+        f.delete();
     }
 
     private static String copyAndHash(InputStream in, File dst) throws Exception {

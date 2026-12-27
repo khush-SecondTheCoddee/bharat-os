@@ -6,6 +6,7 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.view.Gravity;
 import android.view.View;
+import android.webkit.WebView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -15,13 +16,14 @@ import org.bharatos.sandbox.os.ApkManager;
 import org.bharatos.sandbox.os.BharatKernel;
 import org.bharatos.sandbox.ui.Theme;
 
+import java.io.File;
 import java.util.List;
 
 /**
- * Bharat-OS APK Manager & Security Auditor.
- * - Analyzes any .apk (manifest, permissions, ARM64 ABI, signature, SHA-256).
- * - Hands off cleanly to Android's native Package Installer via ApkFileProvider.
- * - Launches installed apps directly from inside Bharat-OS.
+ * In-OS APK Manager:
+ * - Installs APKs into Bharat-OS rootfs at /data/app/<package>/ and registers in /etc/bharat-os/packages.json
+ * - Audits manifest permissions, ARM64 ABI, signature presence, and SHA-256
+ * - Launches HTML5 hybrid APK assets inside sandbox WebView, or activates native DEX via Android ART
  */
 public final class ApkStoreView extends LinearLayout {
     private final Context ctx;
@@ -38,8 +40,8 @@ public final class ApkStoreView extends LinearLayout {
         setOrientation(VERTICAL);
         setBackgroundColor(Theme.BG);
 
-        addView(Theme.appHeader(ctx, "APK Manager",
-                "Security Audit  •  Install  •  Launch", onBack));
+        addView(Theme.appHeader(ctx, "OS Package Manager",
+                "/data/app/  •  Audit  •  Launch", onBack));
 
         LinearLayout hero = Theme.card(ctx);
         hero.setBackground(Theme.gradientCard(0xFF142136, 0xFF0E1522, Theme.BORDER, 18, ctx));
@@ -47,16 +49,16 @@ public final class ApkStoreView extends LinearLayout {
         int m = Theme.dp(ctx, 14);
         hLp.setMargins(m, m, m, Theme.dp(ctx, 8));
 
-        hero.addView(Theme.label(ctx, "Android APK Support (Knox 0x0 Safe)", 14, Theme.TEXT, true));
+        hero.addView(Theme.label(ctx, "Install APK Inside Bharat-OS", 14, Theme.TEXT, true));
         TextView note = Theme.label(ctx,
-                "Upload any .apk to scan permissions, ARM64 compatibility, and SHA-256 before handing it to One UI's Package Installer.",
-                11.5f, Theme.MUTED, false);
+                "APKs are installed under /data/app/<pkg>/ and appear on the Bharat-OS Home Screen. Native DEX execution hands off to One UI ART (Knox 0x0 safe).",
+                11, Theme.MUTED, false);
         LayoutParams nLp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         nLp.topMargin = Theme.dp(ctx, 4);
         nLp.bottomMargin = Theme.dp(ctx, 10);
         hero.addView(note, nLp);
 
-        hero.addView(Theme.button(ctx, "+ IMPORT & AUDIT APK", Theme.SAFFRON, 0xFF0A0E14,
+        hero.addView(Theme.button(ctx, "+ INSTALL APK INTO OS", Theme.SAFFRON, 0xFF0A0E14,
                 new OnClickListener() {
                     @Override
                     public void onClick(View v) { onPickApk.run(); }
@@ -81,14 +83,14 @@ public final class ApkStoreView extends LinearLayout {
     public void refresh() {
         listContainer.removeAllViews();
         List<ApkManager.ApkRecord> records = kernel.apks.listRecords();
-        summaryTv.setText(records.size() + " audited APK(s) in Bharat-OS library");
+        summaryTv.setText(records.size() + " package(s) in /etc/bharat-os/packages.json");
 
         if (records.isEmpty()) {
             LinearLayout empty = Theme.card(ctx);
             empty.setGravity(Gravity.CENTER);
-            empty.addView(Theme.label(ctx, "No APKs imported yet", 14, Theme.TEXT, true));
+            empty.addView(Theme.label(ctx, "No APKs installed in /data/app/ yet", 14, Theme.TEXT, true));
             TextView es = Theme.label(ctx,
-                    "Tap '+ IMPORT & AUDIT APK' above to scan and install Android apps (F-Droid, NewPipe, Signal, your own APKs).",
+                    "Tap '+ INSTALL APK INTO OS' to install any APK into Bharat-OS. It will also show up in the shell under 'pm list' and on your Home Screen.",
                     11.5f, Theme.MUTED, false);
             es.setGravity(Gravity.CENTER);
             LayoutParams eLp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
@@ -99,7 +101,7 @@ public final class ApkStoreView extends LinearLayout {
         }
 
         for (final ApkManager.ApkRecord rec : records) {
-            final boolean installed = kernel.apks.isInstalledOnHost(rec.packageName);
+            final boolean onHost = kernel.apks.isInstalledOnHost(rec.packageName);
             int riskColor = "CRITICAL".equals(rec.riskLevel) ? Theme.DANGER
                     : "HIGH".equals(rec.riskLevel) ? Theme.WARNING
                     : "MEDIUM".equals(rec.riskLevel) ? Theme.SAFFRON : Theme.EMERALD;
@@ -112,10 +114,11 @@ public final class ApkStoreView extends LinearLayout {
             top.setOrientation(HORIZONTAL);
             top.setGravity(Gravity.CENTER_VERTICAL);
 
-            TextView badge = Theme.label(ctx, rec.label.isEmpty() ? "AK" : rec.label.substring(0, Math.min(2, rec.label.length())).toUpperCase(),
+            TextView badge = Theme.label(ctx,
+                    rec.label.isEmpty() ? "AK" : rec.label.substring(0, Math.min(2, rec.label.length())).toUpperCase(),
                     13, 0xFF070A0F, true);
             badge.setGravity(Gravity.CENTER);
-            badge.setBackground(Theme.squircleIcon(installed ? Theme.EMERALD : Theme.INDIGO, ctx, 13));
+            badge.setBackground(Theme.squircleIcon(onHost ? Theme.EMERALD : Theme.CYAN, ctx, 13));
             LayoutParams bLp = new LayoutParams(Theme.dp(ctx, 42), Theme.dp(ctx, 42));
             bLp.rightMargin = Theme.dp(ctx, 10);
             top.addView(badge, bLp);
@@ -123,21 +126,21 @@ public final class ApkStoreView extends LinearLayout {
             LinearLayout meta = new LinearLayout(ctx);
             meta.setOrientation(VERTICAL);
             meta.addView(Theme.label(ctx, rec.label + "  v" + rec.versionName, 14, Theme.TEXT, true));
-            meta.addView(Theme.mono(ctx, rec.packageName, 10.5f, Theme.MUTED));
+            meta.addView(Theme.mono(ctx, rec.osInstallPath, 10f, Theme.CYAN));
             top.addView(meta, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
 
-            top.addView(Theme.pill(ctx, "RISK " + rec.riskLevel, Theme.withAlpha(riskColor, 36), riskColor));
+            top.addView(Theme.pill(ctx, onHost ? "ART LIVE" : "OS PKG",
+                    Theme.withAlpha(onHost ? Theme.EMERALD : riskColor, 36),
+                    onHost ? Theme.EMERALD : riskColor));
             card.addView(top);
 
-            String shortSha = rec.sha256.length() > 14 ? rec.sha256.substring(0, 14) + "…" : rec.sha256;
             TextView detail = Theme.mono(ctx,
-                    (rec.arm64Ready ? "ARM64 OK" : "NO ARM64")
-                            + " • " + (rec.signedMetaInf ? "SIGNED" : "CHECK SIG")
-                            + " • " + rec.permissions.size() + " perms (" + rec.highRiskPermissions.size() + " sensitive)"
-                            + " • " + shortSha,
+                    rec.packageName + " • Risk: " + rec.riskLevel
+                            + (rec.hasWebEntry ? " • HTML5" : "")
+                            + (rec.arm64Ready ? " • ARM64" : " • NO-ARM64"),
                     10f, Theme.MUTED);
             LayoutParams dLp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            dLp.topMargin = Theme.dp(ctx, 8);
+            dLp.topMargin = Theme.dp(ctx, 7);
             card.addView(detail, dLp);
 
             LinearLayout actions = new LinearLayout(ctx);
@@ -145,23 +148,27 @@ public final class ApkStoreView extends LinearLayout {
             LayoutParams aLp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
             aLp.topMargin = Theme.dp(ctx, 10);
 
-            if (installed) {
-                actions.addView(smallBtn("Open App", Theme.EMERALD, 0xFF06150E, new OnClickListener() {
+            if (onHost) {
+                actions.addView(smallBtn("Launch", Theme.EMERALD, 0xFF06150E, new OnClickListener() {
                     @Override
                     public void onClick(View v) {
                         Intent li = kernel.apks.buildLaunchIntent(rec.packageName);
                         if (li != null) ctx.startActivity(li);
-                        else Toast.makeText(ctx, "App is not launchable", Toast.LENGTH_SHORT).show();
                     }
                 }), btnLp(6));
+            } else if (rec.hasWebEntry) {
+                actions.addView(smallBtn("Run HTML5", Theme.CYAN, 0xFF061515, new OnClickListener() {
+                    @Override
+                    public void onClick(View v) { launchWebEntry(rec); }
+                }), btnLp(6));
             } else {
-                actions.addView(smallBtn("Install APK", Theme.INDIGO, Theme.TEXT, new OnClickListener() {
+                actions.addView(smallBtn("Run (ART)", Theme.INDIGO, Theme.TEXT, new OnClickListener() {
                     @Override
                     public void onClick(View v) {
                         try {
                             ctx.startActivity(kernel.apks.buildInstallIntent(rec));
                         } catch (Exception e) {
-                            Toast.makeText(ctx, "Enable 'Install unknown apps' for Bharat-OS Emulator: " + e.getMessage(),
+                            Toast.makeText(ctx, "Allow 'Install unknown apps' first: " + e.getMessage(),
                                     Toast.LENGTH_LONG).show();
                         }
                     }
@@ -173,7 +180,7 @@ public final class ApkStoreView extends LinearLayout {
                 public void onClick(View v) { showAuditDialog(rec); }
             }), btnLp(6));
 
-            actions.addView(smallBtn("Remove", Theme.CARD_ELEVATED, Theme.DANGER, new OnClickListener() {
+            actions.addView(smallBtn("Uninstall", Theme.CARD_ELEVATED, Theme.DANGER, new OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     kernel.apks.removeRecord(rec.id);
@@ -186,31 +193,45 @@ public final class ApkStoreView extends LinearLayout {
         }
     }
 
-    private void showAuditDialog(ApkManager.ApkRecord r) {
+    private void launchWebEntry(ApkManager.ApkRecord rec) {
+        File entry = kernel.apks.getWebEntryFile(rec);
+        if (entry == null) {
+            Toast.makeText(ctx, "Web entry missing inside /data/app/", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        WebView wv = new WebView(ctx);
+        wv.getSettings().setJavaScriptEnabled(true);
+        wv.getSettings().setAllowFileAccess(true);
+        wv.loadUrl("file://" + entry.getAbsolutePath());
+        new AlertDialog.Builder(ctx)
+                .setTitle(rec.label + " (OS Sandbox WebView)")
+                .setView(wv)
+                .setPositiveButton("Close", null)
+                .show();
+    }
+
+    private void showAuditDialog(final ApkManager.ApkRecord r) {
         StringBuilder sb = new StringBuilder();
+        sb.append("OS Path: ").append(r.osInstallPath).append("/base.apk\n");
         sb.append("Package: ").append(r.packageName).append('\n');
         sb.append("Version: ").append(r.versionName).append(" (code ").append(r.versionCode).append(")\n");
         sb.append("SDK: min ").append(r.minSdk).append(" / target ").append(r.targetSdk).append('\n');
         sb.append("Size: ").append(r.sizeBytes).append(" bytes\n");
-        sb.append("ARM64 Compatible: ").append(r.arm64Ready).append('\n');
-        sb.append("DEX Present: ").append(r.hasDex).append('\n');
-        sb.append("META-INF Signature: ").append(r.signedMetaInf).append('\n');
-        sb.append("Risk Score: ").append(r.riskScore).append("/100 (").append(r.riskLevel).append(")\n");
+        sb.append("ARM64: ").append(r.arm64Ready).append(" | DEX: ").append(r.hasDex)
+                .append(" | HTML5: ").append(r.hasWebEntry).append('\n');
+        sb.append("Risk: ").append(r.riskScore).append("/100 (").append(r.riskLevel).append(")\n");
         sb.append("SHA-256: ").append(r.sha256).append("\n\n");
         sb.append("Sensitive Permissions (").append(r.highRiskPermissions.size()).append("):\n");
-        if (r.highRiskPermissions.isEmpty()) {
-            sb.append("  None detected!\n");
-        } else {
-            for (String p : r.highRiskPermissions) sb.append("  ⚠ ").append(p).append('\n');
-        }
-        sb.append("\nAll Requested Permissions (").append(r.permissions.size()).append("):\n");
+        for (String p : r.highRiskPermissions) sb.append("  ⚠ ").append(p).append('\n');
+        if (r.highRiskPermissions.isEmpty()) sb.append("  None!\n");
+        sb.append("\nAll Permissions (").append(r.permissions.size()).append("):\n");
         for (String p : r.permissions) sb.append("  • ").append(p).append('\n');
 
         new AlertDialog.Builder(ctx)
-                .setTitle(r.label + " — Security Audit")
+                .setTitle(r.label + " — In-OS Package Audit")
                 .setMessage(sb.toString())
                 .setPositiveButton("Close", null)
-                .setNegativeButton("Install", new DialogInterface.OnClickListener() {
+                .setNegativeButton("Activate in ART", new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int w) {
                         try {

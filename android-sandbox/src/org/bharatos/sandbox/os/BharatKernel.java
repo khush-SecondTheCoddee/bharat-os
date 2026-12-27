@@ -23,8 +23,8 @@ import java.util.Set;
  */
 public final class BharatKernel {
     public static final String OS_NAME = "Bharat-OS";
-    public static final String OS_VERSION = "4.0.0";
-    public static final String OS_CODENAME = "Indra-Linux";
+    public static final String OS_VERSION = "5.0.0";
+    public static final String OS_CODENAME = "Indra-OTA";
     public static final String PREFS_NAME = "bharatos_kernel_prefs";
 
     public static final String CAP_FS_READ = "CAP_FS_READ";
@@ -84,6 +84,7 @@ public final class BharatKernel {
     public DeviceProfiler profiler;
     public ImageManager images;
     public ApkManager apks;
+    public OtaManager ota;
 
     private final List<SandboxApp> apps = new ArrayList<>();
     private final Map<String, Boolean> revokedCaps = new HashMap<>();
@@ -108,6 +109,7 @@ public final class BharatKernel {
         this.profiler = new DeviceProfiler(context);
         this.images = new ImageManager(context);
         this.apks = new ApkManager(context);
+        this.ota = new OtaManager(context);
         // Load persisted revoked capabilities
         Set<String> revoked = prefs.getStringSet("revoked_caps", null);
         revokedCaps.clear();
@@ -125,8 +127,10 @@ public final class BharatKernel {
 
     private void initApps() {
         apps.clear();
-        apps.add(new SandboxApp("apks", "APK Manager", "AK", "Scan permissions, install & launch APKs",
+        apps.add(new SandboxApp("apks", "OS Packages", "PK", "Install APKs inside /data/app/ & audit",
                 0xFFFF9933, 100, true, CAP_AUDIT_READ));
+        apps.add(new SandboxApp("ota", "GitHub OTA", "OT", "Update OS & APK from GitHub HTTPS",
+                0xFF10B981, 111, true, CAP_AUDIT_READ, CAP_SYSTEM_ADMIN));
         apps.add(new SandboxApp("image", "Linux Image", "LX", "Inspect & run uploaded .img / .zip OS",
                 0xFF22D3EE, 110, true, CAP_FS_READ, CAP_FS_WRITE, CAP_AUDIT_READ));
         apps.add(new SandboxApp("vault", "Vault Files", "VF", "AES-256-GCM encrypted file manager",

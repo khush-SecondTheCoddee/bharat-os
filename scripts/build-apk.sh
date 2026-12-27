@@ -14,7 +14,7 @@ SDK_ROOT="${ANDROID_HOME:-/opt/android-sdk}"
 BUILD_TOOLS="$SDK_ROOT/build-tools/35.0.0"
 ANDROID_JAR="$SDK_ROOT/platforms/android-35/android.jar"
 
-OUT_APK="$DIST_DIR/BharatOS-Emulator-v4.0-arm64-a53.apk"
+OUT_APK="$DIST_DIR/BharatOS-Emulator-v5.0-arm64-a53.apk"
 
 echo "[Bharat-OS Emulator] Cleaning build workspace..."
 rm -rf "$BUILD_DIR"
@@ -84,17 +84,17 @@ cat > "$DIST_DIR/build-info.json" <<EOF
 {
   "artifact": "$(basename "$OUT_APK")",
   "package": "org.bharatos.sandbox",
-  "versionName": "4.0.0",
-  "versionCode": 5,
-  "mode": "pure-emulator-upload-first",
+  "versionName": "5.0.0",
+  "versionCode": 6,
+  "mode": "pure-emulator-upload-first-github-ota",
   "containsBundledOS": false,
   "features": [
-    "Modern AMOLED/Slate UI with 120Hz animations",
-    "Control Center (Quick Settings) & Live Activity Feed",
-    "Recent Tasks App Switcher & System Nav Bar",
-    "Real APK Manager (Audit, Permissions, ARM64 check, Install, Launch)",
-    "Full stateful Linux FHS rootfs shell",
-    "Fixed pending.img ENOENT staging bug"
+    "In-OS APK installation under /data/app/<pkg>/ + /etc/bharat-os/packages.json + Home Screen icons",
+    "HTML5 hybrid APK sandbox WebView runner + native Android ART handoff",
+    "Real HTTPS GitHub OTA updater (OS image + Emulator APK) with SHA-256 & anti-rollback",
+    "One-tap GitHub OTA bootstrap right from the first-launch screen",
+    "Linux Shell pm list command reading live /etc/bharat-os/packages.json",
+    "Preserves /data/app/ installed apps across OS OTA image upgrades"
   ],
   "minSdk": 26,
   "targetSdk": 35,
