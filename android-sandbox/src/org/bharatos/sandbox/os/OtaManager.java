@@ -29,8 +29,8 @@ import javax.net.ssl.HttpsURLConnection;
 public final class OtaManager {
     public static final String DEFAULT_REPO = "khush-SecondTheCoddee/bharat-os";
     public static final String DEFAULT_BRANCH = "main";
-    public static final int CURRENT_EMULATOR_CODE = 6;
-    public static final String CURRENT_EMULATOR_VERSION = "5.0.0";
+    public static final int CURRENT_EMULATOR_CODE = 7;
+    public static final String CURRENT_EMULATOR_VERSION = "6.0.0";
 
     public static final class ChannelInfo {
         public final String channel;

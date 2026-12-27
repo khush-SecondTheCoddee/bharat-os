@@ -26,6 +26,7 @@ import org.bharatos.sandbox.ui.apps.AppSandboxView;
 import org.bharatos.sandbox.ui.apps.CalculatorView;
 import org.bharatos.sandbox.ui.apps.FirewallView;
 import org.bharatos.sandbox.ui.apps.ImageRunnerView;
+import org.bharatos.sandbox.ui.apps.MonitorView;
 import org.bharatos.sandbox.ui.apps.OtaUpdaterView;
 import org.bharatos.sandbox.ui.apps.SecureNotesView;
 import org.bharatos.sandbox.ui.apps.SecurityCenterView;
@@ -34,9 +35,9 @@ import org.bharatos.sandbox.ui.apps.TerminalView;
 import org.bharatos.sandbox.ui.apps.VaultFilesView;
 
 /**
- * Bharat-OS v5.0 Emulator Activity.
- * - Pure upload-first OS loader + one-tap GitHub HTTPS OTA downloader.
- * - In-OS /data/app/ APK installation, permission auditing, & ART handoff.
+ * Bharat-OS v6.0 Full-Screen Immersive Emulator Activity.
+ * - Hides Android top status bar and bottom navigation buttons permanently.
+ * - Pure upload-first OS loader + one-tap GitHub HTTPS OTA + In-OS /data/app/ APK support.
  */
 public final class MainActivity extends Activity {
     private static final int REQ_PICK_IMAGE = 4001;
@@ -58,13 +59,22 @@ public final class MainActivity extends Activity {
         applyFlagSecure();
 
         root = new FrameLayout(this);
-        root.setBackgroundColor(Theme.BG);
+        root.setBackground(Theme.wallpaperDrawable());
         setContentView(root);
+        Theme.applyImmersiveFullscreen(this);
 
         if (!kernel.images.hasLoadedImage()) {
             showUploadGate();
         } else {
             showBoot();
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            Theme.applyImmersiveFullscreen(this);
         }
     }
 
@@ -74,9 +84,8 @@ public final class MainActivity extends Activity {
         } else {
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
         }
-        if (root != null) root.setBackgroundColor(Theme.BG);
-        getWindow().setStatusBarColor(Theme.BG);
-        getWindow().setNavigationBarColor(Theme.BG);
+        if (root != null) root.setBackground(Theme.wallpaperDrawable());
+        Theme.applyImmersiveFullscreen(this);
     }
 
     private void setScreen(View view) {
@@ -335,6 +344,9 @@ public final class MainActivity extends Activity {
         inSubApp = true;
         kernel.markRunning(id, true);
         switch (id) {
+            case "monitor":
+                setScreen(new MonitorView(this, kernel, back));
+                break;
             case "ota":
                 setScreen(new OtaUpdaterView(this, kernel, back, new Runnable() {
                     @Override
@@ -425,6 +437,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        Theme.applyImmersiveFullscreen(this);
         launchingExternal = false;
         if (!kernel.images.hasLoadedImage()) {
             if (activeGateView == null) showUploadGate();

@@ -21,13 +21,12 @@ public final class ImageUploadGateView extends LinearLayout {
         super(ctx);
         setOrientation(VERTICAL);
         setGravity(Gravity.CENTER_HORIZONTAL);
-        setBackgroundColor(Theme.BG);
-        setPadding(Theme.dp(ctx, 24), Theme.dp(ctx, 36), Theme.dp(ctx, 24), Theme.dp(ctx, 24));
+        setBackground(Theme.wallpaperDrawable());
+        setPadding(Theme.dp(ctx, 24), Theme.dp(ctx, 42), Theme.dp(ctx, 24), Theme.dp(ctx, 28));
 
-        addView(Theme.tricolorBar(ctx, 3));
-        addView(new View(ctx), new LayoutParams(1, Theme.dp(ctx, 22)));
+        addView(new View(ctx), new LayoutParams(1, Theme.dp(ctx, 20)));
 
-        addView(Theme.pill(ctx, "NO OS INSTALLED  •  EMULATOR v5.0",
+        addView(Theme.pill(ctx, "NO OS INSTALLED  •  FULL-SCREEN v6.0",
                 Theme.withAlpha(Theme.WARNING, 36), Theme.WARNING));
 
         TextView title = Theme.label(ctx, "Bharat-OS Emulator", 28, Theme.TEXT, true);

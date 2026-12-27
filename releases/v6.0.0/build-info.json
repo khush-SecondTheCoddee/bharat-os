@@ -1,0 +1,24 @@
+{
+  "artifact": "BharatOS-Emulator-v6.0-arm64-a53.apk",
+  "package": "org.bharatos.sandbox",
+  "versionName": "6.0.0",
+  "versionCode": 7,
+  "mode": "pure-emulator-immersive-fullscreen-ota",
+  "containsBundledOS": false,
+  "features": [
+    "True full-screen immersive sticky mode (hides Android top bar & bottom nav buttons)",
+    "shortEdges cutout mode for Samsung Galaxy A53 5G center punch-hole",
+    "Realistic phone OS UI: 4 mesh wallpapers, borderless icons, glass dock, gesture pill",
+    "Circular frosted-glass lock screen keypad",
+    "Live search pill filtering OS apps & /data/app/ APKs",
+    "Real AMOLED brightness slider inside Control Center",
+    "Real System Monitor (RAM, UFS storage, battery temp & voltage, CPU, ext4 rootfs)",
+    "GitHub OTA updater & in-OS /data/app/ APK installation preserved"
+  ],
+  "minSdk": 26,
+  "targetSdk": 35,
+  "targetDevice": "Samsung Galaxy A53 5G (SM-A536B/E, Exynos 1280, arm64-v8a)",
+  "sizeBytes": 115512,
+  "sha256": "b3876f51557e7c8a391e4ab612220643fe4b484a1210a14ea9e27f1e7a37c3c5",
+  "signingSchemes": ["v2", "v3"]
+}

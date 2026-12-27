@@ -44,6 +44,7 @@ public final class BharatWebViewActivity extends Activity {
         if (kernel.isFlagSecureEnabled()) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         }
+        Theme.applyImmersiveFullscreen(this);
         kernel.markRunning("browser", true);
 
         LinearLayout root = new LinearLayout(this);

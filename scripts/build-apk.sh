@@ -14,7 +14,7 @@ SDK_ROOT="${ANDROID_HOME:-/opt/android-sdk}"
 BUILD_TOOLS="$SDK_ROOT/build-tools/35.0.0"
 ANDROID_JAR="$SDK_ROOT/platforms/android-35/android.jar"
 
-OUT_APK="$DIST_DIR/BharatOS-Emulator-v5.0-arm64-a53.apk"
+OUT_APK="$DIST_DIR/BharatOS-Emulator-v6.0-arm64-a53.apk"
 
 echo "[Bharat-OS Emulator] Cleaning build workspace..."
 rm -rf "$BUILD_DIR"
@@ -84,17 +84,19 @@ cat > "$DIST_DIR/build-info.json" <<EOF
 {
   "artifact": "$(basename "$OUT_APK")",
   "package": "org.bharatos.sandbox",
-  "versionName": "5.0.0",
-  "versionCode": 6,
-  "mode": "pure-emulator-upload-first-github-ota",
+  "versionName": "6.0.0",
+  "versionCode": 7,
+  "mode": "pure-emulator-immersive-fullscreen-ota",
   "containsBundledOS": false,
   "features": [
-    "In-OS APK installation under /data/app/<pkg>/ + /etc/bharat-os/packages.json + Home Screen icons",
-    "HTML5 hybrid APK sandbox WebView runner + native Android ART handoff",
-    "Real HTTPS GitHub OTA updater (OS image + Emulator APK) with SHA-256 & anti-rollback",
-    "One-tap GitHub OTA bootstrap right from the first-launch screen",
-    "Linux Shell pm list command reading live /etc/bharat-os/packages.json",
-    "Preserves /data/app/ installed apps across OS OTA image upgrades"
+    "True full-screen immersive sticky mode (hides Android top bar & bottom nav buttons)",
+    "shortEdges cutout mode for Samsung Galaxy A53 5G center punch-hole",
+    "Realistic phone OS UI: 4 mesh wallpapers, borderless icons, glass dock, gesture pill",
+    "Circular frosted-glass lock screen keypad",
+    "Live search pill filtering OS apps & /data/app/ APKs",
+    "Real AMOLED brightness slider inside Control Center",
+    "Real System Monitor (RAM, UFS storage, battery temp & voltage, CPU, ext4 rootfs)",
+    "GitHub OTA updater & in-OS /data/app/ APK installation preserved"
   ],
   "minSdk": 26,
   "targetSdk": 35,

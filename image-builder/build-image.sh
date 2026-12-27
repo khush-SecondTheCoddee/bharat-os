@@ -9,13 +9,13 @@ BUNDLE_DIR="$ROOT_DIR/build/image/bundle"
 OTA_KEY_DIR="$ROOT_DIR/scripts/.keys/ota"
 OTA_CLI="$DIST_DIR/bharat-ota"
 
-VERSION="2.0.0"
-VERSION_CODE="200"
+VERSION="3.0.0"
+VERSION_CODE="300"
 IMG_FILE="$DIST_DIR/bharat-os-arm64.img"
 ZIP_FILE="$DIST_DIR/bharat-os-arm64-v${VERSION}.zip"
 IMG_SIZE_MB=24
 
-echo "[1/7] Cleaning image staging directories (Android APK remains pure emulator)..."
+echo "[1/7] Cleaning image staging directories (pure emulator APK stays separate)..."
 rm -rf "$ROOT_DIR/build/image"
 mkdir -p "$STAGE_DIR"/{sbin,bin,etc/bharat-os,home/bharat,usr/bin,usr/share/doc/bharat-os,var/log,tmp,proc,sys,dev,data/app,data/local,system/priv-app}
 mkdir -p "$BUNDLE_DIR" "$DIST_DIR"
@@ -35,26 +35,42 @@ cp "$ROOT_DIR/build/image/bharat-audit" "$STAGE_DIR/bin/bharat-audit"
 cp "$ROOT_DIR/build/image/bharat-crypto" "$STAGE_DIR/bin/bharat-crypto"
 chmod 0755 "$STAGE_DIR/sbin/bharatos-init" "$STAGE_DIR/bin/"*
 
-echo "[3/7] Populating Linux FHS + Bharat-OS v${VERSION} metadata..."
+echo "[3/7] Populating Bharat-OS v${VERSION} (Indra-Immersive OTA #1)..."
 cat > "$STAGE_DIR/etc/bharat-os/os-release" <<EOF
 NAME="Bharat-OS"
-PRETTY_NAME="Bharat-OS 2.0.0 (Indra-Linux ARM64)"
+PRETTY_NAME="Bharat-OS 3.0.0 (Indra-Immersive OTA)"
 ID=bharatos
-VERSION="2.0.0"
-VERSION_ID="2.0.0"
-VERSION_CODENAME=indra-linux
+VERSION="3.0.0"
+VERSION_ID="3.0.0"
+VERSION_CODENAME=indra-immersive
 ARCH=arm64-v8a
 TARGET_DEVICE="Samsung Galaxy A53 5G (SM-A536B/E, s5e8825)"
 HOME_URL="https://github.com/khush-SecondTheCoddee/bharat-os"
 SECURITY_MODE=sandboxed-linux-fhs
-APK_SUPPORT="Android Native Package Installer + Permission Auditor"
+UI_MODE=immersive-fullscreen-gestures
+APK_SUPPORT="In-OS /data/app/ + HTML5 Sandbox + One UI ART"
 EOF
 cp "$STAGE_DIR/etc/bharat-os/os-release" "$STAGE_DIR/etc/os-release"
+
+cat > "$STAGE_DIR/etc/bharat-os/ui-theme.json" <<EOF
+{
+  "immersiveFullscreen": true,
+  "hideSystemStatusBar": true,
+  "hideSystemNavButtons": true,
+  "displayCutoutMode": "shortEdges",
+  "wallpapers": ["aurora", "obsidian", "dusk", "slate"],
+  "defaultWallpaper": "aurora",
+  "launcherColumns": 4,
+  "borderlessIcons": true,
+  "floatingSearchPill": true,
+  "liveBrightnessSlider": true
+}
+EOF
 
 cat > "$STAGE_DIR/etc/bharat-os/policy.json" <<EOF
 {
   "os": "Bharat-OS",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "cleartextHttp": false,
   "trackerBlocking": true,
   "cookiesAllowed": false,
@@ -62,7 +78,8 @@ cat > "$STAGE_DIR/etc/bharat-os/policy.json" <<EOF
   "flagSecure": true,
   "defaultDenyPermissions": true,
   "rootfsJail": true,
-  "apkPermissionAudit": true
+  "apkPermissionAudit": true,
+  "otaAntiRollback": true
 }
 EOF
 
@@ -101,28 +118,26 @@ EOF
 cat > "$STAGE_DIR/proc/version" <<EOF
 Linux version 5.10-bharat-os-arm64 (hardened@bharatos.org) (clang) #1 SMP PREEMPT
 EOF
-cat > "$STAGE_DIR/usr/share/doc/bharat-os/README.txt" <<EOF
-Bharat-OS v2.0.0 (Indra-Linux ARM64 FHS RootFS Image)
-=====================================================
-Target: Samsung Galaxy A53 5G (SM-A536B/E, Exynos 1280, Knox 0x0 intact)
-Shell : ls, cd, pwd, cat, head, grep, mkdir, touch, rm, write, echo, uname, id, env, free, df, img, sha256
-APKs  : Audit, install (via One UI Package Installer), and launch Android APKs inside Bharat-OS Emulator v4.0
+cat > "$STAGE_DIR/usr/share/doc/bharat-os/CHANGELOG-v3.0.0.txt" <<EOF
+Bharat-OS v3.0.0 (First Official GitHub OTA Release)
+====================================================
+- Realistic full-screen edge-to-edge UI (Aurora / Obsidian / Dusk / Slate wallpapers)
+- System top bar & lower 3-button nav removed (immersive sticky mode + gesture pill)
+- Live AMOLED brightness slider in Control Center
+- Real System Monitor (RAM, UFS storage, battery temp & voltage, CPU, ext4 rootfs)
+- Live search pill filtering OS apps & installed /data/app/ APKs
+- Borderless squircle icon grid & frosted glass dock
+- In-OS /data/app/ APK installs preserved across OTA upgrades
 EOF
 cat > "$STAGE_DIR/home/bharat/WELCOME.txt" <<EOF
-Welcome to Bharat-OS v2.0.0 Linux FHS Environment!
-Try running:
-  os-release
-  ls /etc/bharat-os
-  cat /usr/share/doc/bharat-os/README.txt
-  df
-  id
+Welcome to Bharat-OS v3.0.0 (Indra-Immersive OTA)!
+Run 'cat /usr/share/doc/bharat-os/CHANGELOG-v3.0.0.txt' or 'cat /etc/bharat-os/ui-theme.json'.
 EOF
 cat > "$STAGE_DIR/data/app/README.txt" <<EOF
-Imported & audited Android APKs are managed safely by Bharat-OS Emulator's APK Manager.
+Installed APKs live inside /data/app/<package>/ and persist across OTA upgrades.
 EOF
-cat > "$STAGE_DIR/var/log/boot.log" <<EOF
-[BOOT] Bharat-OS v2.0.0 Linux FHS image initialized
-[SEC ] Default-deny firewall and AES-256-GCM Keystore ready
+cat > "$STAGE_DIR/var/log/ota.log" <<EOF
+[OTA] Bharat-OS v3.0.0 (code=300) — First Official UI & Real Functions OTA
 EOF
 
 echo "[4/7] Building portable Linux FHS rootfs.tar..."
@@ -148,12 +163,12 @@ cp "$IMG_FILE" "$BUNDLE_DIR/bharat-os-arm64.img"
   -code "$VERSION_CODE" \
   -device a53x \
   -channel stable \
-  -url "https://github.com/khush-SecondTheCoddee/bharat-os/raw/main/releases/v4.0.0/bharat-os-arm64.img" \
+  -url "https://raw.githubusercontent.com/khush-SecondTheCoddee/bharat-os/main/releases/v6.0.0/bharat-os-arm64.img" \
   -out "$BUNDLE_DIR/manifest.json"
 
 (cd "$BUNDLE_DIR" && sha256sum bharat-os-arm64.img rootfs.tar manifest.json ota_ed25519.pub > SHA256SUMS)
 
-echo "[7/7] Packaging signed Linux FHS bundle ZIP: $(basename "$ZIP_FILE")..."
+echo "[7/7] Packaging signed OTA bundle ZIP: $(basename "$ZIP_FILE")..."
 rm -f "$ZIP_FILE"
 (cd "$BUNDLE_DIR" && zip -q -9 "$ZIP_FILE" bharat-os-arm64.img rootfs.tar manifest.json ota_ed25519.pub SHA256SUMS)
 sha256sum "$IMG_FILE" > "$IMG_FILE.sha256"

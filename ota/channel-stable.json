@@ -3,24 +3,24 @@
   "channel": "stable",
   "repository": "khush-SecondTheCoddee/bharat-os",
   "branch": "main",
-  "updated_utc": "2026-12-27T05:45:58Z",
+  "updated_utc": "2026-12-27T05:59:39Z",
   "os_image": {
-    "name": "Bharat-OS 2.0.0 (Indra-Linux ARM64)",
-    "version_name": "2.0.0",
-    "version_code": 200,
+    "name": "Bharat-OS 3.0.0 (Indra-Immersive OTA #1)",
+    "version_name": "3.0.0",
+    "version_code": 300,
     "device": "a53x",
-    "url": "https://raw.githubusercontent.com/khush-SecondTheCoddee/bharat-os/main/releases/v4.0.0/bharat-os-arm64-v2.0.0.zip",
-    "size_bytes": 2750251,
-    "sha256": "e4ec42dd818e343b92d20d53abac0be811d261412a1530ff754220a0331bc365",
-    "changelog": "Linux FHS rootfs, ext4 image (magic 0xEF53), hardened policy.json, Ed25519 manifest."
+    "url": "https://raw.githubusercontent.com/khush-SecondTheCoddee/bharat-os/main/releases/v6.0.0/bharat-os-arm64-v3.0.0.zip",
+    "size_bytes": 2750910,
+    "sha256": "8da6f744f8a0fa46b9c3461896ad4df6548b3ca12e343591bac920b14b8512f6",
+    "changelog": "First Official OTA: Realistic full-screen UI, Aurora/Obsidian/Dusk/Slate wallpapers, ui-theme.json, System Monitor, live brightness slider, CHANGELOG-v3.0.0."
   },
   "emulator_apk": {
-    "name": "Bharat-OS Emulator 5.0.0",
-    "version_name": "5.0.0",
-    "version_code": 6,
-    "url": "https://raw.githubusercontent.com/khush-SecondTheCoddee/bharat-os/main/releases/v5.0.0/BharatOS-Emulator-v5.0-arm64-a53.apk",
-    "size_bytes": 111416,
-    "sha256": "1bed29b675fbc6614ba67b05b4d87900f8aa383c1e77d4b9eb9aa20379c55a0a",
-    "changelog": "In-OS /data/app/ APK installs + Home Screen icons + HTML5 sandbox WebView + real GitHub HTTPS OTA updater."
+    "name": "Bharat-OS Emulator 6.0.0 (Full-Screen Immersive)",
+    "version_name": "6.0.0",
+    "version_code": 7,
+    "url": "https://raw.githubusercontent.com/khush-SecondTheCoddee/bharat-os/main/releases/v6.0.0/BharatOS-Emulator-v6.0-arm64-a53.apk",
+    "size_bytes": 115512,
+    "sha256": "b3876f51557e7c8a391e4ab612220643fe4b484a1210a14ea9e27f1e7a37c3c5",
+    "changelog": "True full-screen immersive mode (removes Android top bar & bottom nav buttons), shortEdges punch-hole support, borderless icons, glass dock, live search, brightness slider, System Monitor."
   }
 }

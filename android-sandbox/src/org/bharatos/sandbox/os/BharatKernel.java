@@ -23,8 +23,8 @@ import java.util.Set;
  */
 public final class BharatKernel {
     public static final String OS_NAME = "Bharat-OS";
-    public static final String OS_VERSION = "5.0.0";
-    public static final String OS_CODENAME = "Indra-OTA";
+    public static final String OS_VERSION = "6.0.0";
+    public static final String OS_CODENAME = "Indra-Immersive";
     public static final String PREFS_NAME = "bharatos_kernel_prefs";
 
     public static final String CAP_FS_READ = "CAP_FS_READ";
@@ -127,28 +127,28 @@ public final class BharatKernel {
 
     private void initApps() {
         apps.clear();
-        apps.add(new SandboxApp("apks", "OS Packages", "PK", "Install APKs inside /data/app/ & audit",
+        apps.add(new SandboxApp("apks", "Packages", "PK", "Install APKs inside /data/app/ & audit",
                 0xFFFF9933, 100, true, CAP_AUDIT_READ));
-        apps.add(new SandboxApp("ota", "GitHub OTA", "OT", "Update OS & APK from GitHub HTTPS",
-                0xFF10B981, 111, true, CAP_AUDIT_READ, CAP_SYSTEM_ADMIN));
-        apps.add(new SandboxApp("image", "Linux Image", "LX", "Inspect & run uploaded .img / .zip OS",
+        apps.add(new SandboxApp("ota", "Updates", "OT", "Update OS & APK from GitHub HTTPS",
+                0xFF1ED68E, 111, true, CAP_AUDIT_READ, CAP_SYSTEM_ADMIN));
+        apps.add(new SandboxApp("image", "Linux OS", "LX", "Inspect & run uploaded .img / .zip OS",
                 0xFF22D3EE, 110, true, CAP_FS_READ, CAP_FS_WRITE, CAP_AUDIT_READ));
-        apps.add(new SandboxApp("vault", "Vault Files", "VF", "AES-256-GCM encrypted file manager",
-                0xFF18D189, 101, true, CAP_FS_READ, CAP_FS_WRITE, CAP_CRYPTO_SIGN));
-        apps.add(new SandboxApp("notes", "Secure Notes", "SN", "Private encrypted notebook",
-                0xFFF59E0B, 102, false, CAP_FS_READ, CAP_FS_WRITE));
+        apps.add(new SandboxApp("monitor", "Monitor", "MN", "Live RAM, storage, battery & thermal stats",
+                0xFFFB7185, 112, true, CAP_AUDIT_READ));
+        apps.add(new SandboxApp("vault", "Vault", "VF", "AES-256-GCM encrypted file manager",
+                0xFF10B981, 101, true, CAP_FS_READ, CAP_FS_WRITE, CAP_CRYPTO_SIGN));
+        apps.add(new SandboxApp("notes", "Notes", "SN", "Private encrypted notebook",
+                0xFFFBBF24, 102, false, CAP_FS_READ, CAP_FS_WRITE));
         apps.add(new SandboxApp("browser", "Browser", "PB", "Isolated HTTPS WebView with tracker blocker",
-                0xFF5683FF, 103, false, CAP_NET_BROWSER));
+                0xFF5D8BFF, 103, false, CAP_NET_BROWSER));
         apps.add(new SandboxApp("firewall", "Firewall", "FW", "Zero-telemetry filter & kill-switch",
-                0xFFFF4D64, 104, true, CAP_AUDIT_READ, CAP_SYSTEM_ADMIN));
+                0xFFFF4D67, 104, true, CAP_AUDIT_READ, CAP_SYSTEM_ADMIN));
         apps.add(new SandboxApp("security", "Security", "SC", "Live A53 auditor & panic wipe",
                 0xFF13C2C2, 105, true, CAP_AUDIT_READ, CAP_CRYPTO_SIGN, CAP_SYSTEM_ADMIN));
-        apps.add(new SandboxApp("terminal", "OS Shell", "SH", "Bharat-OS interactive micro-shell",
+        apps.add(new SandboxApp("terminal", "Shell", "SH", "Bharat-OS interactive micro-shell",
                 0xFFA78BFA, 106, false, CAP_FS_READ, CAP_FS_WRITE, CAP_AUDIT_READ, CAP_CRYPTO_SIGN));
-        apps.add(new SandboxApp("sandbox", "Sandbox Mgr", "SM", "Process & capability isolation broker",
+        apps.add(new SandboxApp("sandbox", "Sandbox", "SM", "Process & capability isolation broker",
                 0xFFEAB308, 107, false, CAP_AUDIT_READ, CAP_SYSTEM_ADMIN));
-        apps.add(new SandboxApp("calc", "Calculator", "CL", "Offline zero-permission utility",
-                0xFF64748B, 108, false));
         apps.add(new SandboxApp("settings", "Settings", "ST", "PIN, duress, FLAG_SECURE, theme",
                 0xFF38BDF8, 109, false, CAP_SYSTEM_ADMIN, CAP_AUDIT_READ));
     }

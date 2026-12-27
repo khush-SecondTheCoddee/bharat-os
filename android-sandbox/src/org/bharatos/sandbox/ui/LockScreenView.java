@@ -10,9 +10,13 @@ import android.widget.TextView;
 
 import org.bharatos.sandbox.os.BharatKernel;
 
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+
 /**
- * Real PBKDF2-HMAC-SHA256 Lock Screen & First-Boot PIN Setup.
- * Includes progressive lockout, duress panic wipe, and clean 120Hz keypad.
+ * Realistic full-screen smartphone lock screen (One UI 7 / Pixel inspired).
+ * Circular frosted-glass PIN keys, huge clock, PBKDF2-120k, progressive lockout, duress wipe.
  */
 public final class LockScreenView extends LinearLayout {
     public interface Listener {
@@ -42,36 +46,39 @@ public final class LockScreenView extends LinearLayout {
 
         setOrientation(VERTICAL);
         setGravity(Gravity.CENTER_HORIZONTAL);
-        setBackgroundColor(Theme.BG);
-        setPadding(Theme.dp(ctx, 24), Theme.dp(ctx, 36), Theme.dp(ctx, 24), Theme.dp(ctx, 24));
+        setBackground(Theme.wallpaperDrawable());
+        setPadding(Theme.dp(ctx, 28), Theme.dp(ctx, 54), Theme.dp(ctx, 28), Theme.dp(ctx, 28));
 
-        addView(Theme.pill(ctx,
-                setupMode ? "FIRST-BOOT PROVISIONING" : "LOCKED  •  AES-256-GCM",
-                Theme.withAlpha(Theme.SAFFRON, 40), Theme.SAFFRON));
+        Date now = new Date();
+        TextView bigClock = Theme.label(ctx, new SimpleDateFormat("HH:mm", Locale.US).format(now), 64, Theme.TEXT, false);
+        bigClock.setGravity(Gravity.CENTER);
+        bigClock.setLetterSpacing(-0.02f);
+        addView(bigClock);
+
+        TextView dateTv = Theme.label(ctx, new SimpleDateFormat("EEEE, d MMMM", Locale.US).format(now), 14, Theme.MUTED, false);
+        dateTv.setGravity(Gravity.CENTER);
+        addView(dateTv);
 
         titleView = Theme.label(ctx,
-                setupMode ? "Create Bharat-OS PIN" : "Enter OS Passcode",
-                24, Theme.TEXT, true);
-        titleView.setGravity(Gravity.CENTER);
+                setupMode ? "Create OS Passcode" : "Unlock Bharat-OS",
+                16, Theme.TEXT, true);
         LayoutParams tLp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        tLp.topMargin = Theme.dp(ctx, 20);
+        tLp.topMargin = Theme.dp(ctx, 22);
         addView(titleView, tLp);
 
         statusView = Theme.label(ctx,
-                setupMode ? "Set a 6+ digit PIN (PBKDF2 120k + CSPRNG salt)"
-                        : "Key backend: " + kernel.vault.getBackingLabel(),
-                12, Theme.MUTED, false);
+                setupMode ? "Set 6+ digits (PBKDF2-120k + CSPRNG salt)"
+                        : kernel.vault.getBackingLabel() + "  •  AES-256-GCM",
+                11.5f, Theme.MUTED, false);
         statusView.setGravity(Gravity.CENTER);
         LayoutParams sLp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        sLp.topMargin = Theme.dp(ctx, 6);
+        sLp.topMargin = Theme.dp(ctx, 4);
         addView(statusView, sLp);
 
         dotsView = Theme.mono(ctx, "○ ○ ○ ○ ○ ○", 22, Theme.TEXT);
         dotsView.setGravity(Gravity.CENTER);
-        dotsView.setBackground(Theme.roundBg(Theme.SURFACE, Theme.BORDER, 16, ctx));
-        dotsView.setPadding(Theme.dp(ctx, 20), Theme.dp(ctx, 16), Theme.dp(ctx, 20), Theme.dp(ctx, 16));
         LayoutParams dLp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        dLp.topMargin = Theme.dp(ctx, 24);
+        dLp.topMargin = Theme.dp(ctx, 18);
         dLp.bottomMargin = Theme.dp(ctx, 20);
         addView(dotsView, dLp);
 
@@ -79,54 +86,50 @@ public final class LockScreenView extends LinearLayout {
                 {"1", "2", "3"},
                 {"4", "5", "6"},
                 {"7", "8", "9"},
-                {"CLR", "0", "⌫"}
+                {"C", "0", "⌫"}
         };
         for (String[] row : rows) {
             LinearLayout r = new LinearLayout(ctx);
             r.setOrientation(HORIZONTAL);
             r.setGravity(Gravity.CENTER);
             LayoutParams rLp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            rLp.bottomMargin = Theme.dp(ctx, 12);
+            rLp.bottomMargin = Theme.dp(ctx, 14);
             for (final String key : row) {
-                TextView btn = Theme.label(ctx, key, key.length() > 1 ? 14 : 22,
-                        key.equals("CLR") ? Theme.DANGER : Theme.TEXT, true);
+                LinearLayout wrap = new LinearLayout(ctx);
+                wrap.setGravity(Gravity.CENTER);
+                TextView btn = Theme.label(ctx, key, key.equals("C") || key.equals("⌫") ? 18 : 26,
+                        key.equals("C") ? Theme.DANGER : Theme.TEXT, false);
                 btn.setGravity(Gravity.CENTER);
-                btn.setBackground(Theme.roundBg(Theme.CARD, Theme.BORDER, 20, ctx));
-                LayoutParams bLp = new LayoutParams(0, Theme.dp(ctx, 62), 1f);
-                bLp.leftMargin = Theme.dp(ctx, 6);
-                bLp.rightMargin = Theme.dp(ctx, 6);
+                btn.setBackground(Theme.roundBg(
+                        Theme.withAlpha(0xFFFFFFFF, 20),
+                        Theme.withAlpha(0xFFFFFFFF, 38), 99, ctx));
+                int sz = Theme.dp(ctx, 70);
                 btn.setOnClickListener(new OnClickListener() {
                     @Override
                     public void onClick(View v) { onKey(key); }
                 });
-                r.addView(btn, bLp);
+                wrap.addView(btn, new LayoutParams(sz, sz));
+                r.addView(wrap, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
             }
             addView(r, rLp);
         }
 
-        submitBtn = Theme.button(ctx, setupMode ? "Continue" : "Unlock Bharat-OS",
-                Theme.SAFFRON, 0xFF0A0E14, new OnClickListener() {
+        addView(new View(ctx), new LayoutParams(1, 0, 1f));
+
+        submitBtn = Theme.button(ctx, setupMode ? "Continue" : "Unlock",
+                Theme.withAlpha(Theme.SAFFRON, 235), 0xFF0A0E14, new OnClickListener() {
                     @Override
                     public void onClick(View v) { onSubmit(); }
                 });
-        LayoutParams subLp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        subLp.topMargin = Theme.dp(ctx, 8);
-        addView(submitBtn, subLp);
-
-        TextView note = Theme.label(ctx,
-                "No backdoor PIN exists. Forgetting your PIN prevents decrypting VirtualFS.",
-                11, Theme.MUTED, false);
-        note.setGravity(Gravity.CENTER);
-        LayoutParams nLp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        nLp.topMargin = Theme.dp(ctx, 16);
-        addView(note, nLp);
+        submitBtn.setBackground(Theme.roundBg(Theme.SAFFRON, 0, 99, ctx));
+        addView(submitBtn, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
         updateDots();
         startLockoutMonitorIfNeeded();
     }
 
     private void onKey(String key) {
-        if (key.equals("CLR")) {
+        if (key.equals("C")) {
             entered.setLength(0);
         } else if (key.equals("⌫")) {
             if (entered.length() > 0) entered.deleteCharAt(entered.length() - 1);
@@ -158,16 +161,16 @@ public final class LockScreenView extends LinearLayout {
                 firstPin = pin;
                 entered.setLength(0);
                 updateDots();
-                titleView.setText("Confirm Your PIN");
-                statusView.setText("Re-enter the same PIN to seal the encrypted Vault");
+                titleView.setText("Confirm Passcode");
+                statusView.setText("Re-enter the same PIN to seal the Vault");
                 statusView.setTextColor(Theme.EMERALD);
-                submitBtn.setText("Seal & Boot Bharat-OS");
+                submitBtn.setText("Seal & Enter Bharat-OS");
             } else {
                 if (!firstPin.equals(pin)) {
                     firstPin = null;
                     entered.setLength(0);
                     updateDots();
-                    titleView.setText("Create Bharat-OS PIN");
+                    titleView.setText("Create OS Passcode");
                     statusView.setText("PINs did not match — try again.");
                     statusView.setTextColor(Theme.DANGER);
                     submitBtn.setText("Continue");
@@ -179,7 +182,6 @@ public final class LockScreenView extends LinearLayout {
             }
             return;
         }
-
         if (kernel.getLockoutRemainingSeconds() > 0) {
             startLockoutMonitorIfNeeded();
             return;
@@ -201,18 +203,16 @@ public final class LockScreenView extends LinearLayout {
         } else {
             int fails = kernel.getFailedAttempts();
             int max = kernel.getAutoWipeThreshold();
-            statusView.setText("Incorrect PIN (" + fails + (max > 0 ? "/" + max : "") + " attempts)");
+            statusView.setText("Incorrect PIN (" + fails + (max > 0 ? "/" + max : "") + ")");
             statusView.setTextColor(Theme.DANGER);
-            if (kernel.getLockoutRemainingSeconds() > 0) {
-                startLockoutMonitorIfNeeded();
-            }
+            if (kernel.getLockoutRemainingSeconds() > 0) startLockoutMonitorIfNeeded();
         }
     }
 
     private void startLockoutMonitorIfNeeded() {
         long rem = kernel.getLockoutRemainingSeconds();
         if (rem <= 0) return;
-        statusView.setText("Too many attempts — retry in " + rem + "s");
+        statusView.setText("Locked out — retry in " + rem + "s");
         statusView.setTextColor(Theme.DANGER);
         submitBtn.setEnabled(false);
         if (lockoutTick != null) handler.removeCallbacks(lockoutTick);
@@ -221,10 +221,10 @@ public final class LockScreenView extends LinearLayout {
             public void run() {
                 long r = kernel.getLockoutRemainingSeconds();
                 if (r > 0) {
-                    statusView.setText("Too many attempts — retry in " + r + "s");
+                    statusView.setText("Locked out — retry in " + r + "s");
                     handler.postDelayed(this, 1000L);
                 } else {
-                    statusView.setText("Enter your OS PIN");
+                    statusView.setText("Unlock Bharat-OS");
                     statusView.setTextColor(Theme.MUTED);
                     submitBtn.setEnabled(true);
                 }
