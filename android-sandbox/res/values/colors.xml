@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bharat_bg">#05070B</color>
+    <color name="bharat_surface">#0E131B</color>
+    <color name="bharat_card">#141B26</color>
+    <color name="bharat_border">#222D3D</color>
+    <color name="bharat_saffron">#FF9933</color>
+    <color name="bharat_green">#138808</color>
+    <color name="bharat_emerald">#18C37E</color>
+    <color name="bharat_indigo">#4F7DFF</color>
+    <color name="bharat_danger">#FF4D5E</color>
+    <color name="bharat_text">#F3F6FA</color>
+    <color name="bharat_muted">#93A2B8</color>
+</resources>

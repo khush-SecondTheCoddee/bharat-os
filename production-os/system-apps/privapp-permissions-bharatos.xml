@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Explicit least-privilege allowlist for org.bharatos.sandbox when installed under /system_ext/priv-app/.
+  Intentionally grants zero extra privileged permissions until explicitly reviewed.
+-->
+<permissions>
+    <privapp-permissions package="org.bharatos.sandbox">
+        <!-- Deliberately empty by default (default-deny posture) -->
+    </privapp-permissions>
+</permissions>

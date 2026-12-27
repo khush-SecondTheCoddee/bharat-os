@@ -1,0 +1,22 @@
+# Private keys & signing secrets — NEVER commit!
+scripts/.keys/
+bharat-release-keys/
+*.jks
+*.keystore
+*.pk8
+*.priv
+*.pem
+*.key
+
+# Build intermediates & large generated binaries (published via GitHub Releases)
+build/
+dist/
+android-sandbox/jniLibs/
+*.idsig
+
+# Local IDE / OS artifacts
+.gradle/
+.idea/
+local.properties
+*.iml
+.DS_Store

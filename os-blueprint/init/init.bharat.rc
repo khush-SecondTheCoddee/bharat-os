@@ -1,0 +1,29 @@
+# Bharat-OS Early Boot Hardening (init.bharat.rc)
+on early-init
+    # Restrict kernel pointers & dmesg leakage to unprivileged UIDs
+    write /proc/sys/kernel/kptr_restrict 2
+    write /proc/sys/kernel/dmesg_restrict 1
+    write /proc/sys/kernel/perf_event_paranoid 3
+    write /proc/sys/kernel/unprivileged_bpf_disabled 1
+    write /proc/sys/kernel/yama/ptrace_scope 2
+    write /proc/sys/fs/protected_symlinks 1
+    write /proc/sys/fs/protected_hardlinks 1
+    write /proc/sys/fs/protected_fifos 2
+    write /proc/sys/fs/protected_regular 2
+    write /proc/sys/fs/suid_dumpable 0
+
+on boot
+    # Harden TCP/IP stack against spoofing and fingerprinting
+    write /proc/sys/net/ipv4/tcp_syncookies 1
+    write /proc/sys/net/ipv4/conf/all/rp_filter 1
+    write /proc/sys/net/ipv4/conf/default/rp_filter 1
+    write /proc/sys/net/ipv4/conf/all/accept_redirects 0
+    write /proc/sys/net/ipv6/conf/all/accept_redirects 0
+    write /proc/sys/net/ipv4/conf/all/send_redirects 0
+    write /proc/sys/net/ipv4/icmp_echo_ignore_broadcasts 1
+    write /proc/sys/net/ipv4/tcp_timestamps 0
+
+on property:sys.boot_completed=1
+    # Ensure USB debugging stays disabled by default
+    setprop persist.sys.usb.config none
+    setprop ro.bharatos.boot_state verified

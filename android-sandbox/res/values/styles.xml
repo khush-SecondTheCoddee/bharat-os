@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.BharatOS" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bharat_bg</item>
+        <item name="android:statusBarColor">@color/bharat_bg</item>
+        <item name="android:navigationBarColor">@color/bharat_bg</item>
+        <item name="android:colorPrimary">@color/bharat_saffron</item>
+        <item name="android:colorAccent">@color/bharat_emerald</item>
+        <item name="android:textColorPrimary">@color/bharat_text</item>
+        <item name="android:textColorSecondary">@color/bharat_muted</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+</resources>

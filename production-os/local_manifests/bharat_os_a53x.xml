@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Bharat-OS 1.0 Production Local Manifest (AOSP / LineageOS 22.x / Android 15 baseline)
+  Target: Samsung Galaxy A53 5G (a53x / Exynos 1280 s5e8825)
+
+  IMPORTANT: Before running `repo sync`, verify the exact upstream repository URLs,
+  branch names, and proprietary vendor blob repos for your chosen base release
+  (e.g., exact SM-A536B/SM-A536E firmware revision matching your device bootloader).
+-->
+<manifest>
+  <!-- Placeholder remotes: replace URLs with your audited internal mirror / forks -->
+  <remote name="bharat-os"
+          fetch="https://github.com/YOUR-ORG/"
+          revision="bharat-15.0" />
+
+  <remote name="lineage-upstream"
+          fetch="https://github.com/LineageOS/"
+          revision="lineage-22.1" />
+
+  <!-- Samsung Galaxy A53 5G (a53x) device tree, common Exynos s5e8825 tree, and kernel -->
+  <!-- Confirm exact upstream repo names & branches before syncing on your build server -->
+  <project name="android_device_samsung_a53x"
+           path="device/samsung/a53x"
+           remote="lineage-upstream" />
+
+  <project name="android_device_samsung_s5e8825-common"
+           path="device/samsung/s5e8825-common"
+           remote="lineage-upstream" />
+
+  <project name="android_kernel_samsung_s5e8825"
+           path="kernel/samsung/s5e8825"
+           remote="lineage-upstream" />
+
+  <!-- Bharat-OS hardening overlays, system apps, and security policies (host internally) -->
+  <project name="bharat-os-overlays"
+           path="vendor/bharat/overlays"
+           remote="bharat-os" />
+
+  <project name="bharat-os-apps"
+           path="vendor/bharat/apps"
+           remote="bharat-os" />
+
+  <project name="bharat-os-sepolicy"
+           path="vendor/bharat/sepolicy"
+           remote="bharat-os" />
+</manifest>

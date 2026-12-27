@@ -1,0 +1,58 @@
+name: Bharat-OS Production Release Pipeline
+
+on:
+  workflow_dispatch:
+    inputs:
+      device:
+        description: "Target device codename (e.g., a53x)"
+        required: true
+        default: "a53x"
+      version:
+        description: "Semantic version (e.g., 1.0.0)"
+        required: true
+      version_code:
+        description: "Monotonic anti-rollback integer"
+        required: true
+
+jobs:
+  build-ota-cli-and-apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - name: Test and build bharat-ota CLI
+        working-directory: production-os/ota
+        run: |
+          go test -v ./...
+          go build -o ../../dist/bharat-ota .
+      - name: Validate shell scripts
+        run: |
+          bash -n scripts/*.sh
+          bash -n production-os/scripts/*.sh
+
+  build-production-rom:
+    # Requires a dedicated self-hosted build host: >= 16 cores, >= 64 GB RAM, >= 400 GB NVMe
+    needs: build-ota-cli-and-apk
+    runs-on: [self-hosted, linux, x64, aosp-builder]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build, sign target-files, AVB 2.0, and Ed25519 OTA manifest
+        env:
+          AOSP_DIR: /srv/bharat-aosp
+          KEYS_DIR: /etc/bharat-keys-offline-mount
+        run: |
+          ./production-os/scripts/build-production-rom.sh \
+            "$AOSP_DIR" "$KEYS_DIR" \
+            "${{ inputs.device }}" \
+            "${{ inputs.version }}" \
+            "${{ inputs.version_code }}"
+      - name: Run release security gate
+        run: |
+          ./production-os/scripts/verify-release.sh \
+            "/srv/bharat-aosp/out/target/product/${{ inputs.device }}/system/build.prop" \
+            "/srv/bharat-aosp/out/release/bharat-${{ inputs.version }}-${{ inputs.device }}-ota.zip" \
+            "/srv/bharat-aosp/out/release/ota-manifest-${{ inputs.device }}.json" \
+            "/etc/bharat-keys-offline-mount/ota/ota_ed25519.pub" \
+            "${{ inputs.version_code }}"

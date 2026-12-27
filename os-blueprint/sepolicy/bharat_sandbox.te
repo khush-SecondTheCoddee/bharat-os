@@ -1,0 +1,23 @@
+# SELinux Policy: Bharat-OS Isolated Sandbox Domain
+type bharat_sandbox, domain;
+type bharat_sandbox_exec, exec_type, system_file_type, file_type;
+type bharat_sandbox_data_file, file_type, data_file_type, core_data_file_type;
+
+init_daemon_domain(bharat_sandbox)
+
+# Strict isolation: forbid ptrace, execmem, raw sockets, and sys_admin
+neverallow bharat_sandbox self:process { ptrace execmem execstack execheap };
+neverallow bharat_sandbox self:capability { sys_admin sys_module sys_ptrace net_raw };
+neverallow bharat_sandbox kernel:system module_request;
+
+# Allow private sandbox data access only inside labeled directory
+allow bharat_sandbox bharat_sandbox_data_file:dir create_dir_perms;
+allow bharat_sandbox bharat_sandbox_data_file:file create_file_perms;
+
+# Hardware keystore / crypto binder only
+allow bharat_sandbox keystore_service:service_manager find;
+allow bharat_sandbox self:tcp_socket { create connect read write getopt setopt shutdown };
+
+# Deny access to untrusted host app data & external SD card
+neverallow bharat_sandbox app_data_file:file { read write open };
+neverallow bharat_sandbox sdcard_type:file { read write open };

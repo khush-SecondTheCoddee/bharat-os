@@ -1,0 +1,11 @@
+# SELinux Policy: Bharat-OS Encrypted Vault Domain
+type bharat_vault, domain;
+type bharat_vault_data_file, file_type, data_file_type, core_data_file_type;
+
+# Only bharat_vault and explicitly authorized bharat_sandbox broker can touch vault ciphertext
+allow bharat_vault bharat_vault_data_file:dir { getattr search open read write add_name remove_name };
+allow bharat_vault bharat_vault_data_file:file { getattr open read write create unlink rename };
+
+# No network access permitted for vault process
+neverallow bharat_vault self:{ tcp_socket udp_socket rawip_socket } *;
+neverallow bharat_vault netd:unix_stream_socket connectto;

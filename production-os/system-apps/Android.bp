@@ -1,0 +1,33 @@
+// Bharat-OS Soong Blueprint (Android.bp)
+// Integrates Bharat-OS Core / Sandbox as a privileged system_ext app inside AOSP builds.
+// Copy android-sandbox/ alongside this file under vendor/bharat/apps/BharatOSSandbox/
+
+android_app {
+    name: "BharatOSSandbox",
+    srcs: ["src/**/*.java"],
+    resource_dirs: ["res"],
+    manifest: "AndroidManifest.xml",
+
+    platform_apis: false,
+    sdk_version: "35",
+    min_sdk_version: "26",
+
+    system_ext_specific: true,
+    privileged: true,
+    certificate: "platform",
+
+    // Require explicit privapp-permissions allowlist (default-deny)
+    required: ["privapp_whitelist_org.bharatos.sandbox"],
+
+    optimize: {
+        enabled: true,
+    },
+}
+
+prebuilt_etc {
+    name: "privapp_whitelist_org.bharatos.sandbox",
+    sub_dir: "permissions",
+    src: "privapp-permissions-bharatos.xml",
+    filename_from_src: true,
+    system_ext_specific: true,
+}

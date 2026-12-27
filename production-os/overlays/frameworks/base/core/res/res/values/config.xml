@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Bharat-OS 1.0 Hardened Framework Resource Overlay
+  Path in AOSP tree: vendor/bharat/overlays/frameworks/base/core/res/res/values/config.xml
+  Goal: Minimize telemetry, eliminate silent Google connectivity pings, strengthen defaults.
+-->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <!-- Privacy-first captive portal checks (replace with your own audited endpoint) -->
+    <string name="config_captive_portal_http_url" translatable="false">http://connectivity.bharatos.org/generate_204</string>
+    <string name="config_captive_portal_https_url" translatable="false">https://connectivity.bharatos.org/generate_204</string>
+
+    <!-- Disable automatic Wi-Fi/BLE background scanning for location profiling by default -->
+    <bool name="config_wifi_background_scan_support">false</bool>
+
+    <!-- Disable network-based location provider defaults until user opts in -->
+    <bool name="config_enableNetworkLocationOverlay">false</bool>
+    <bool name="config_enableFusedLocationOverlay">false</bool>
+
+    <!-- Disable automatic OS backup/cloud transport by default -->
+    <bool name="config_enableAutoBackup">false</bool>
+    <string name="config_backup_transport" translatable="false"></string>
+
+    <!-- Enforce secure lockscreen & hide sensitive notification content when locked -->
+    <bool name="config_lockscreenNotificationsAllowed">false</bool>
+    <bool name="config_powerMenuAllowOnLockScreen">false</bool>
+
+    <!-- Disable telemetry/usage stats upload defaults -->
+    <bool name="config_sendPackageName">false</bool>
+    <bool name="config_safe_media_volume_enabled">true</bool>
+
+    <!-- Keep USB data restricted while device is locked (USB-C physical attack mitigation) -->
+    <bool name="config_allowUsbDataSignalingWhenLocked">false</bool>
+
+    <!-- Prefer 120 Hz smooth refresh on Samsung Galaxy A53 Super AMOLED -->
+    <integer name="config_defaultPeakRefreshRate">120</integer>
+    <integer name="config_defaultRefreshRate">60</integer>
+
+    <!-- Bharat-OS default NTP servers (avoid relying solely on one vendor pool) -->
+    <string name="config_ntpServer" translatable="false">time.cloudflare.com</string>
+</resources>

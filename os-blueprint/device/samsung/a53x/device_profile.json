@@ -1,0 +1,32 @@
+{
+  "osName": "Bharat-OS",
+  "version": "1.0.0",
+  "codename": "Indra-Hardened",
+  "target": {
+    "brand": "Samsung",
+    "model": "Galaxy A53 5G",
+    "modelNumbers": ["SM-A536B", "SM-A536E", "SM-A536U"],
+    "codename": "a53x",
+    "soc": "Exynos 1280 (s5e8825)",
+    "cpu": "2x Cortex-A78 @ 2.4GHz + 6x Cortex-A55 @ 2.0GHz",
+    "gpu": "ARM Mali-G68 MP4",
+    "abi": "arm64-v8a",
+    "display": {
+      "widthPx": 1080,
+      "heightPx": 2400,
+      "aspectRatio": "20:9",
+      "refreshRateHz": 120,
+      "panelType": "Super AMOLED"
+    },
+    "ramGb": [6, 8],
+    "storageGb": [128, 256],
+    "hardwareSecurity": {
+      "tee": "ARM TrustZone",
+      "knox": "Samsung Knox 3.x+",
+      "avb": "AVB 2.0",
+      "pKvmExposedToUserApps": false,
+      "bootloaderUnlockTripsKnoxFuse": true
+    }
+  },
+  "recommendedMode": "sandbox-apk-no-root"
+}
