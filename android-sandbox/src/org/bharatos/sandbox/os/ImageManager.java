@@ -1,193 +1,385 @@
 package org.bharatos.sandbox.os;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.net.Uri;
 
 import org.json.JSONObject;
 
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.text.SimpleDateFormat;
+import java.util.Arrays;
+import java.util.Date;
 import java.util.Locale;
-import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
- * Manages Bharat-OS ARM64 rootfs images (.img / .zip) and executes the real compiled
- * ARM64 static ELF binaries packaged in nativeLibraryDir (Android 10-15 W^X compliant).
+ * Pure OS Emulator / Image Loader.
+ * - Contains NO bundled OS image, rootfs, or ELF binaries.
+ * - Requires user to upload a valid Bharat-OS .img (ext4) or .zip bundle via SAF.
+ * - Verifies ext4 superblock (magic 0xEF53), manifest SHA-256, and safely extracts rootfs.tar.
  */
 public final class ImageManager {
+    public static final class ImportResult {
+        public final boolean success;
+        public final String message;
+        public ImportResult(boolean success, String message) {
+            this.success = success;
+            this.message = message;
+        }
+    }
+
+    private static final String PREFS = "bharatos_image_loader";
+
     private final Context ctx;
+    private final SharedPreferences prefs;
     private final File rootfsDir;
     private final File imageStoreDir;
-    private final File nativeLibDir;
-
-    private String lastImportedInfo = "";
-    private String lastImportedSha = "";
-    private boolean mounted = false;
 
     public ImageManager(Context context) {
         this.ctx = context.getApplicationContext();
+        this.prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         this.rootfsDir = new File(ctx.getNoBackupFilesDir(), "bharatos_rootfs");
         this.imageStoreDir = new File(ctx.getNoBackupFilesDir(), "bharatos_images");
-        this.nativeLibDir = new File(ctx.getApplicationInfo().nativeLibraryDir);
         if (!rootfsDir.exists()) rootfsDir.mkdirs();
         if (!imageStoreDir.exists()) imageStoreDir.mkdirs();
-        ensureBundledRootfsMounted();
     }
 
+    public boolean hasLoadedImage() {
+        return prefs.getBoolean("img_loaded", false)
+                && (new File(imageStoreDir, "loaded.img").exists()
+                || new File(rootfsDir, "etc/bharat-os/os-release").exists());
+    }
+
+    public boolean hasRootfsExtracted() {
+        return new File(rootfsDir, "etc/bharat-os/os-release").exists();
+    }
+
+    public String getLoadedFileName() { return prefs.getString("img_name", "<none>"); }
+    public String getLoadedSourceType() { return prefs.getString("img_type", "none"); }
+    public String getLoadedSha256() { return prefs.getString("img_sha256", ""); }
+    public String getLoadedLabel() { return prefs.getString("img_label", ""); }
+    public String getLoadedMagic() { return prefs.getString("img_magic", ""); }
+    public String getLoadedOsPrettyName() { return prefs.getString("img_os_pretty", "Bharat-OS (Imported Image)"); }
+    public int getLoadedBlockSize() { return prefs.getInt("img_block_size", 0); }
+    public long getLoadedBlocks() { return prefs.getLong("img_blocks", 0); }
+    public long getLoadedInodes() { return prefs.getLong("img_inodes", 0); }
+    public long getLoadedSizeBytes() { return prefs.getLong("img_size", 0); }
+    public String getLoadedVerifyStatus() { return prefs.getString("img_verify", "Unverified"); }
     public File getRootfsDir() { return rootfsDir; }
-    public boolean isMounted() { return mounted; }
-    public String getLastImportedInfo() { return lastImportedInfo; }
-    public String getLastImportedSha() { return lastImportedSha; }
 
-    public synchronized String ensureBundledRootfsMounted() {
-        File marker = new File(rootfsDir, "etc/bharat-os/os-release");
-        if (marker.exists()) {
-            mounted = true;
-            return "RootFS already mounted at " + rootfsDir.getAbsolutePath();
-        }
-        try (InputStream in = ctx.getAssets().open("rootfs.tar")) {
-            int count = extractTarSafely(in, rootfsDir);
-            mounted = marker.exists();
-            return "Mounted bundled rootfs.tar (" + count + " entries).";
-        } catch (Exception e) {
-            return "RootFS mount error: " + e.getMessage();
-        }
+    public synchronized void unloadImage() {
+        deleteRecursive(rootfsDir);
+        deleteRecursive(imageStoreDir);
+        rootfsDir.mkdirs();
+        imageStoreDir.mkdirs();
+        prefs.edit().clear().apply();
     }
 
-    public JSONObject getBundledMeta() {
-        try (InputStream in = ctx.getAssets().open("bundled-image-meta.json")) {
-            return new JSONObject(readAllText(in));
-        } catch (Exception e) {
-            return new JSONObject();
-        }
-    }
-
-    public JSONObject getBundledManifest() {
-        try (InputStream in = ctx.getAssets().open("manifest.json")) {
-            return new JSONObject(readAllText(in));
-        } catch (Exception e) {
-            return new JSONObject();
-        }
-    }
-
-    public boolean hasNativeBinary(String libName) {
-        File f = new File(nativeLibDir, libName);
-        return f.exists() && f.canExecute();
-    }
-
-    /**
-     * Imports a user-selected .img or .zip via Storage Access Framework (zero storage permissions).
-     */
-    public synchronized String importImageUri(Uri uri, String displayName) {
-        String name = (displayName == null || displayName.isEmpty()) ? "imported.img" : displayName;
+    public synchronized ImportResult importImageUri(Uri uri, String displayName) {
+        String name = (displayName == null || displayName.trim().isEmpty()) ? "image.img" : displayName.trim();
         String lower = name.toLowerCase(Locale.US);
+        // Clean staging before attempting new import
+        File tempImg = new File(imageStoreDir, "pending.img");
+        File tempRootfs = new File(ctx.getNoBackupFilesDir(), "bharatos_rootfs_tmp");
+        deleteRecursive(tempRootfs);
+        tempRootfs.mkdirs();
+        if (tempImg.exists()) tempImg.delete();
+
         try {
             if (lower.endsWith(".zip")) {
-                return importZipBundle(uri, name);
+                return importZip(uri, name, tempImg, tempRootfs);
+            } else {
+                return importRawImg(uri, name, tempImg);
             }
-            File dst = new File(imageStoreDir, "custom.img");
-            String sha = copyAndHash(uri, dst);
-            Ext4Inspector.SuperblockInfo sb = Ext4Inspector.inspectFile(dst);
-            lastImportedSha = sha;
-            lastImportedInfo = name + " (" + dst.length() + " B) • " + sb.summary;
-            return "Imported IMG: " + lastImportedInfo + "\nSHA-256: " + sha;
         } catch (Exception e) {
-            return "Import failed: " + e.getMessage();
+            if (tempImg.exists()) tempImg.delete();
+            deleteRecursive(tempRootfs);
+            return new ImportResult(false, "Import error: " + e.getMessage());
         }
     }
 
-    private String importZipBundle(Uri uri, String displayName) throws Exception {
-        int extractedFiles = 0;
+    private ImportResult importRawImg(Uri uri, String name, File tempImg) throws Exception {
+        String sha;
+        try (InputStream in = ctx.getContentResolver().openInputStream(uri)) {
+            if (in == null) return new ImportResult(false, "Could not open selected file.");
+            sha = copyStreamAndHash(in, tempImg);
+        }
+        Ext4Inspector.SuperblockInfo sb = Ext4Inspector.inspectFile(tempImg);
+        if (!sb.validExt4) {
+            tempImg.delete();
+            return new ImportResult(false,
+                    "Rejected: '" + name + "' is NOT a valid ext4 .img (magic=" + sb.magicHex
+                            + ").\nUpload bharat-os-arm64.img or bharat-os-arm64-v1.0.0.zip.");
+        }
+        // Promote into active loaded slot
+        deleteRecursive(rootfsDir);
+        deleteRecursive(imageStoreDir);
+        rootfsDir.mkdirs();
+        imageStoreDir.mkdirs();
+        File finalImg = new File(imageStoreDir, "loaded.img");
+        if (!tempImg.renameTo(finalImg)) {
+            try (FileInputStream fis = new FileInputStream(tempImg)) {
+                copyStreamAndHash(fis, finalImg);
+            }
+            tempImg.delete();
+        }
+        String pretty = "Bharat-OS (" + (sb.label.isEmpty() ? "ext4 image" : sb.label) + ")";
+        prefs.edit()
+                .putBoolean("img_loaded", true)
+                .putString("img_name", name)
+                .putString("img_type", "ext4-img")
+                .putString("img_sha256", sha)
+                .putString("img_label", sb.label)
+                .putString("img_magic", sb.magicHex)
+                .putString("img_os_pretty", pretty)
+                .putInt("img_block_size", sb.blockSizeBytes)
+                .putLong("img_blocks", sb.blockCount)
+                .putLong("img_inodes", sb.inodeCount)
+                .putLong("img_size", finalImg.length())
+                .putString("img_verify", "ext4 superblock valid (standalone .img, no manifest.json)")
+                .apply();
+        return new ImportResult(true, "Loaded valid ext4 image: " + name + "\n" + sb.summary);
+    }
+
+    private ImportResult importZip(Uri uri, String name, File tempImg, File tempRootfs) throws Exception {
         boolean foundImg = false;
         boolean foundRootfs = false;
-        String imgSummary = "";
+        int rootfsCount = 0;
         String imgSha = "";
-        try (InputStream raw = ctx.getContentResolver().openInputStream(uri);
-             ZipInputStream zis = new ZipInputStream(raw)) {
-            ZipEntry entry;
-            while ((entry = zis.getNextEntry()) != null) {
-                String entryName = new File(entry.getName()).getName();
-                if (entry.isDirectory()) continue;
-                if (entryName.endsWith(".img")) {
-                    File dst = new File(imageStoreDir, "custom.img");
-                    imgSha = copyStreamAndHash(zis, dst);
-                    Ext4Inspector.SuperblockInfo sb = Ext4Inspector.inspectFile(dst);
-                    imgSummary = entryName + " -> " + sb.summary;
-                    foundImg = true;
-                    extractedFiles++;
-                } else if ("rootfs.tar".equals(entryName)) {
-                    int n = extractTarSafely(zis, rootfsDir);
-                    extractedFiles += n;
-                    foundRootfs = true;
-                    mounted = new File(rootfsDir, "etc/bharat-os/os-release").exists();
-                } else if ("manifest.json".equals(entryName)) {
-                    File mf = new File(imageStoreDir, "manifest.json");
-                    copyStreamAndHash(zis, mf);
-                    extractedFiles++;
+        long imgSize = 0;
+        Ext4Inspector.SuperblockInfo sb = null;
+        String manifestJson = null;
+
+        try (InputStream raw = ctx.getContentResolver().openInputStream(uri)) {
+            if (raw == null) return new ImportResult(false, "Could not open selected ZIP file.");
+            try (ZipInputStream zis = new ZipInputStream(raw)) {
+                ZipEntry entry;
+                while ((entry = zis.getNextEntry()) != null) {
+                    String entryName = new File(entry.getName()).getName();
+                    if (!entry.isDirectory()) {
+                        if (entryName.endsWith(".img")) {
+                            imgSha = copyStreamAndHash(zis, tempImg);
+                            imgSize = tempImg.length();
+                            sb = Ext4Inspector.inspectFile(tempImg);
+                            foundImg = true;
+                        } else if ("rootfs.tar".equals(entryName)) {
+                            rootfsCount = extractTarSafely(zis, tempRootfs);
+                            foundRootfs = rootfsCount > 0;
+                        } else if ("manifest.json".equals(entryName)) {
+                            manifestJson = readStreamLimited(zis, 64 * 1024);
+                        }
+                    }
+                    zis.closeEntry();
                 }
-                zis.closeEntry();
             }
         }
-        lastImportedSha = imgSha;
-        lastImportedInfo = displayName + " • img=" + foundImg + " rootfs=" + foundRootfs
-                + (imgSummary.isEmpty() ? "" : "\n" + imgSummary);
-        return "Imported ZIP bundle (" + extractedFiles + " items)\n" + lastImportedInfo
-                + (imgSha.isEmpty() ? "" : "\nIMG SHA-256: " + imgSha);
+
+        if (!foundImg && !foundRootfs) {
+            if (tempImg.exists()) tempImg.delete();
+            deleteRecursive(tempRootfs);
+            return new ImportResult(false,
+                    "Rejected: '" + name + "' contains neither an ext4 .img nor rootfs.tar.");
+        }
+        if (foundImg && sb != null && !sb.validExt4) {
+            tempImg.delete();
+            deleteRecursive(tempRootfs);
+            return new ImportResult(false,
+                    "Rejected: embedded .img is not a valid ext4 filesystem (magic=" + sb.magicHex + ").");
+        }
+
+        String verifyStatus = "Unverified (no manifest.json)";
+        if (manifestJson != null && foundImg) {
+            JSONObject mo = new JSONObject(manifestJson);
+            String expectedSha = mo.optString("payload_sha256", "");
+            long expectedBytes = mo.optLong("payload_bytes", -1);
+            if (!expectedSha.isEmpty()) {
+                if (!expectedSha.equalsIgnoreCase(imgSha) || (expectedBytes > 0 && expectedBytes != imgSize)) {
+                    tempImg.delete();
+                    deleteRecursive(tempRootfs);
+                    return new ImportResult(false,
+                            "Integrity FAILED: .img SHA-256/size does not match manifest.json!");
+                }
+                verifyStatus = "Manifest SHA-256 MATCH (" + mo.optString("version_name", "?") + ")";
+            }
+        }
+
+        // Promote validated image and rootfs
+        deleteRecursive(rootfsDir);
+        deleteRecursive(imageStoreDir);
+        imageStoreDir.mkdirs();
+        if (foundRootfs) {
+            if (!tempRootfs.renameTo(rootfsDir)) {
+                rootfsDir.mkdirs();
+            }
+        } else {
+            rootfsDir.mkdirs();
+            deleteRecursive(tempRootfs);
+        }
+        if (foundImg) {
+            File finalImg = new File(imageStoreDir, "loaded.img");
+            if (!tempImg.renameTo(finalImg)) {
+                try (FileInputStream fis = new FileInputStream(tempImg)) {
+                    copyStreamAndHash(fis, finalImg);
+                }
+                tempImg.delete();
+            }
+        }
+
+        String pretty = "Bharat-OS (" + name + ")";
+        File osRel = new File(rootfsDir, "etc/bharat-os/os-release");
+        if (osRel.exists()) {
+            String txt = readFileText(osRel);
+            for (String line : txt.split("\n")) {
+                if (line.startsWith("PRETTY_NAME=")) {
+                    pretty = line.substring("PRETTY_NAME=".length()).replace("\"", "").trim();
+                    break;
+                }
+            }
+        }
+
+        prefs.edit()
+                .putBoolean("img_loaded", true)
+                .putString("img_name", name)
+                .putString("img_type", foundRootfs ? "zip-bundle" : "zip-img")
+                .putString("img_sha256", imgSha)
+                .putString("img_label", sb != null ? sb.label : "")
+                .putString("img_magic", sb != null ? sb.magicHex : "")
+                .putString("img_os_pretty", pretty)
+                .putInt("img_block_size", sb != null ? sb.blockSizeBytes : 0)
+                .putLong("img_blocks", sb != null ? sb.blockCount : 0)
+                .putLong("img_inodes", sb != null ? sb.inodeCount : 0)
+                .putLong("img_size", imgSize)
+                .putString("img_verify", verifyStatus)
+                .apply();
+
+        return new ImportResult(true,
+                "Loaded " + name + " (" + rootfsCount + " rootfs files)\n" + verifyStatus);
     }
 
     /**
-     * Runs one of the compiled ARM64 static ELF binaries inside nativeLibraryDir.
+     * Executes safe sandboxed shell commands directly against the UPLOADED image's rootfs.
      */
-    public String execNative(String libName, String... args) {
-        ensureBundledRootfsMounted();
-        File bin = new File(nativeLibDir, libName);
-        if (!bin.exists()) {
-            return "[HOST INFO] Native binary not found for current ABI: " + libName
-                    + "\nInstalled libs dir: " + nativeLibDir.getAbsolutePath()
-                    + "\n(Compiled ARM64 binaries run natively on Samsung Galaxy A53 5G arm64-v8a.)";
+    public String runRootfsCommand(String rawLine) {
+        String line = rawLine == null ? "" : rawLine.trim();
+        if (line.isEmpty()) return "";
+        String[] parts = line.split("\\s+", 2);
+        String cmd = parts[0].toLowerCase(Locale.US);
+        String arg = parts.length > 1 ? parts[1].trim() : "";
+
+        switch (cmd) {
+            case "help":
+                return "Commands (running on uploaded OS image):\n"
+                        + "  img               Show loaded .img/.zip ext4 metadata & SHA-256\n"
+                        + "  os-release        Read /etc/bharat-os/os-release from uploaded image\n"
+                        + "  policy            Read /etc/bharat-os/policy.json\n"
+                        + "  a53               Read /etc/bharat-os/a53x-profile.json\n"
+                        + "  ls [path]         List directory inside mounted rootfs\n"
+                        + "  cat <path>        Read file inside mounted rootfs\n"
+                        + "  write <f> <txt>   Write file to /home/bharat/<f> inside rootfs\n"
+                        + "  sha256 <text>     Compute SHA-256 digest\n"
+                        + "  date              UTC timestamp\n"
+                        + "  clear             Clear console";
+            case "img":
+                return "File   : " + getLoadedFileName() + " (" + getLoadedSourceType() + ")\n"
+                        + "OS     : " + getLoadedOsPrettyName() + "\n"
+                        + "EXT4   : magic=" + getLoadedMagic() + " label=" + getLoadedLabel()
+                        + " block=" + getLoadedBlockSize() + "B blocks=" + getLoadedBlocks()
+                        + " inodes=" + getLoadedInodes() + "\n"
+                        + "Size   : " + getLoadedSizeBytes() + " bytes\n"
+                        + "SHA256 : " + getLoadedSha256() + "\n"
+                        + "Verify : " + getLoadedVerifyStatus() + "\n"
+                        + "RootFS : " + (hasRootfsExtracted() ? "mounted" : "metadata-only (upload .zip for full rootfs)");
+            case "os-release":
+                return readRootfsFile("/etc/bharat-os/os-release");
+            case "policy":
+                return readRootfsFile("/etc/bharat-os/policy.json");
+            case "a53":
+                return readRootfsFile("/etc/bharat-os/a53x-profile.json");
+            case "ls":
+                return listRootfsDir(arg.isEmpty() ? "/" : arg);
+            case "cat":
+                if (arg.isEmpty()) return "usage: cat <path>";
+                return readRootfsFile(arg);
+            case "write":
+                return writeHomeFile(arg);
+            case "sha256":
+                return arg.isEmpty() ? "usage: sha256 <text>" : CryptoVault.sha256Hex(arg);
+            case "date":
+                return new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).format(new Date());
+            default:
+                return "sh: unknown command '" + cmd + "' (try 'help')";
+        }
+    }
+
+    private String readRootfsFile(String vpath) {
+        if (!hasRootfsExtracted()) {
+            return "No rootfs extracted (standalone .img mounted). Upload bharat-os-arm64-v1.0.0.zip to browse/read files.";
         }
         try {
-            String[] cmd = new String[1 + args.length];
-            cmd[0] = bin.getAbsolutePath();
-            System.arraycopy(args, 0, cmd, 1, args.length);
-
-            ProcessBuilder pb = new ProcessBuilder(cmd);
-            pb.redirectErrorStream(true);
-            pb.environment().put("BHARAT_ROOTFS", rootfsDir.getAbsolutePath());
-            pb.environment().put("HOME", new File(rootfsDir, "home/bharat").getAbsolutePath());
-            pb.directory(rootfsDir);
-
-            Process proc = pb.start();
-            StringBuilder out = new StringBuilder();
-            BufferedReader br = new BufferedReader(new InputStreamReader(proc.getInputStream(), StandardCharsets.UTF_8));
-            String line;
-            while ((line = br.readLine()) != null) {
-                if (out.length() > 0) out.append('\n');
-                out.append(line);
-                if (out.length() > 16000) break;
-            }
-            boolean finished = proc.waitFor(8, TimeUnit.SECONDS);
-            if (!finished) {
-                proc.destroyForcibly();
-                out.append("\n[TIMEOUT] Process stopped after 8s");
-            }
-            return out.toString();
+            File target = safeResolve(vpath);
+            if (!target.exists() || target.isDirectory()) return "not found: " + vpath;
+            return readFileText(target);
         } catch (Exception e) {
-            return "[EXEC ERROR] " + e.getMessage();
+            return "error: " + e.getMessage();
         }
     }
 
-    /**
-     * Minimal safe POSIX ustar tar extractor with strict Zip-Slip traversal protection.
-     */
+    private String listRootfsDir(String vpath) {
+        if (!hasRootfsExtracted()) {
+            return "No rootfs extracted. Upload bharat-os-arm64-v1.0.0.zip for full rootfs access.";
+        }
+        try {
+            File dir = safeResolve(vpath);
+            if (!dir.exists() || !dir.isDirectory()) return "not a directory: " + vpath;
+            String[] names = dir.list();
+            if (names == null || names.length == 0) return "(empty)";
+            Arrays.sort(names);
+            StringBuilder sb = new StringBuilder();
+            for (String n : names) {
+                File f = new File(dir, n);
+                if (sb.length() > 0) sb.append('\n');
+                sb.append(n).append(f.isDirectory() ? "/" : "");
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return "error: " + e.getMessage();
+        }
+    }
+
+    private String writeHomeFile(String args) {
+        if (!hasRootfsExtracted()) return "Upload bharat-os-arm64-v1.0.0.zip to write files into rootfs.";
+        String[] p = args.split("\\s+", 2);
+        if (p.length < 2) return "usage: write <filename> <text>";
+        String fname = new File(p[0]).getName();
+        File home = new File(rootfsDir, "home/bharat");
+        home.mkdirs();
+        File out = new File(home, fname);
+        try (FileOutputStream fos = new FileOutputStream(out)) {
+            fos.write((p[1] + "\n").getBytes(StandardCharsets.UTF_8));
+            return "wrote /home/bharat/" + fname;
+        } catch (Exception e) {
+            return "write error: " + e.getMessage();
+        }
+    }
+
+    private File safeResolve(String vpath) throws Exception {
+        String rel = vpath.replace("\\", "/").replaceAll("^/+", "");
+        File base = rootfsDir.getCanonicalFile();
+        File target = new File(base, rel).getCanonicalFile();
+        String basePath = base.getPath() + File.separator;
+        if (!target.equals(base) && !target.getPath().startsWith(basePath)) {
+            throw new SecurityException("sandbox violation: path escapes mounted rootfs");
+        }
+        return target;
+    }
+
     private int extractTarSafely(InputStream in, File destDir) throws Exception {
         byte[] header = new byte[512];
         byte[] buf = new byte[8192];
@@ -209,14 +401,12 @@ public final class ImageManager {
             long size = parseOctal(header, 124, 12);
             byte typeFlag = header[156];
 
-            // Strict path traversal protection
             File target = new File(destDir, name);
             String canonicalTarget = target.getCanonicalPath();
             if (!canonicalTarget.equals(destDir.getCanonicalPath()) && !canonicalTarget.startsWith(canonicalBase)) {
                 skipFully(in, ((size + 511) / 512) * 512);
                 continue;
             }
-
             if (typeFlag == '5') {
                 target.mkdirs();
             } else if (typeFlag == '0' || typeFlag == 0) {
@@ -276,13 +466,7 @@ public final class ImageManager {
         try { return Long.parseLong(s, 8); } catch (Exception e) { return 0; }
     }
 
-    private String copyAndHash(Uri uri, File dst) throws Exception {
-        try (InputStream in = ctx.getContentResolver().openInputStream(uri)) {
-            return copyStreamAndHash(in, dst);
-        }
-    }
-
-    private String copyStreamAndHash(InputStream in, File dst) throws Exception {
+    private static String copyStreamAndHash(InputStream in, File dst) throws Exception {
         MessageDigest md = MessageDigest.getInstance("SHA-256");
         byte[] buf = new byte[16384];
         try (FileOutputStream fos = new FileOutputStream(dst)) {
@@ -298,11 +482,31 @@ public final class ImageManager {
         return sb.toString();
     }
 
-    private String readAllText(InputStream in) throws Exception {
+    private static String readStreamLimited(InputStream in, int maxBytes) throws Exception {
         StringBuilder sb = new StringBuilder();
         byte[] buf = new byte[4096];
+        int total = 0;
         int r;
-        while ((r = in.read(buf)) > 0) sb.append(new String(buf, 0, r, StandardCharsets.UTF_8));
+        while (total < maxBytes && (r = in.read(buf, 0, Math.min(buf.length, maxBytes - total))) > 0) {
+            sb.append(new String(buf, 0, r, StandardCharsets.UTF_8));
+            total += r;
+        }
         return sb.toString();
+    }
+
+    private static String readFileText(File f) throws Exception {
+        try (FileInputStream fis = new FileInputStream(f)) {
+            return readStreamLimited(fis, 128 * 1024);
+        }
+    }
+
+    private static void deleteRecursive(File f) {
+        if (f == null || !f.exists()) return;
+        File[] children = f.listFiles();
+        if (children != null) {
+            for (File c : children) deleteRecursive(c);
+        }
+        //noinspection ResultOfMethodCallIgnored
+        f.delete();
     }
 }

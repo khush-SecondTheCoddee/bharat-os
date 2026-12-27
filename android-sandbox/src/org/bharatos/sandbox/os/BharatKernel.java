@@ -23,8 +23,8 @@ import java.util.Set;
  */
 public final class BharatKernel {
     public static final String OS_NAME = "Bharat-OS";
-    public static final String OS_VERSION = "2.0.0";
-    public static final String OS_CODENAME = "Indra-ARM64";
+    public static final String OS_VERSION = "3.0.0";
+    public static final String OS_CODENAME = "Pure-Emulator";
     public static final String PREFS_NAME = "bharatos_kernel_prefs";
 
     public static final String CAP_FS_READ = "CAP_FS_READ";

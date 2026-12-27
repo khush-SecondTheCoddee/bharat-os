@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Bharat-OS</string>
-    <string name="os_subtitle">Sovereign Sandboxed Mobile OS</string>
+    <string name="app_name">Bharat-OS Emulator</string>
+    <string name="os_subtitle">Upload-First Sandboxed OS Loader</string>
 </resources>

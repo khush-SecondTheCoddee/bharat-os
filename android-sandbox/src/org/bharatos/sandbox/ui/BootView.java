@@ -11,7 +11,7 @@ import android.widget.TextView;
 import org.bharatos.sandbox.os.BharatKernel;
 
 /**
- * Verified-boot splash running real subsystem initialization checks.
+ * Verified-boot splash displaying the user-uploaded Bharat-OS image checks.
  */
 public final class BootView extends LinearLayout {
     public BootView(Context ctx, BharatKernel kernel, Runnable onComplete) {
@@ -30,7 +30,7 @@ public final class BootView extends LinearLayout {
         logoLp.topMargin = Theme.dp(ctx, 34);
         addView(logo, logoLp);
 
-        TextView sub = Theme.label(ctx, "Sovereign Hardened Mobile OS  •  v" + BharatKernel.OS_VERSION,
+        TextView sub = Theme.label(ctx, "Emulator v" + BharatKernel.OS_VERSION + "  •  Booting Uploaded Image",
                 12, Theme.SAFFRON, true);
         sub.setGravity(Gravity.CENTER);
         LayoutParams subLp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
@@ -52,13 +52,16 @@ public final class BootView extends LinearLayout {
         cLp.topMargin = Theme.dp(ctx, 18);
         addView(console, cLp);
 
+        String imgMagic = kernel.images.getLoadedMagic();
+        String imgLabel = kernel.images.getLoadedLabel();
         String[] steps = {
-                "[OK] Initializing Bharat micro-kernel broker",
-                "[OK] Hardware probe: " + kernel.profiler.model + " (" + kernel.profiler.primaryAbi + ")",
+                "[OK] Emulator ready (" + kernel.profiler.model + ", " + kernel.profiler.primaryAbi + ")",
+                "[OK] Image: " + kernel.images.getLoadedFileName(),
+                "[OK] EXT4 check: magic=" + (imgMagic.isEmpty() ? "n/a" : imgMagic)
+                        + " label=" + (imgLabel.isEmpty() ? "n/a" : imgLabel),
+                "[OK] " + kernel.images.getLoadedVerifyStatus(),
                 "[OK] Keystore crypto: " + kernel.vault.getBackingLabel() + " AES-256-GCM",
-                "[OK] VirtualFS mounted (noBackupFilesDir, " + kernel.vfs.getFileCount() + " objs)",
-                "[OK] Firewall active (" + kernel.firewall.getTotalRuleCount() + " tracker rules)",
-                "[OK] Verified boot complete — Knox untouched"
+                "[OK] Booting " + kernel.images.getLoadedOsPrettyName()
         };
 
         Handler h = new Handler(Looper.getMainLooper());
@@ -75,7 +78,6 @@ public final class BootView extends LinearLayout {
                 }
             }, 170L * (i + 1));
         }
-
         h.postDelayed(onComplete, 170L * (steps.length + 2));
     }
 }

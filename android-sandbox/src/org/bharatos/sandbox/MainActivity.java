@@ -12,9 +12,11 @@ import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import org.bharatos.sandbox.os.BharatKernel;
+import org.bharatos.sandbox.os.ImageManager;
 import org.bharatos.sandbox.ui.BharatWebViewActivity;
 import org.bharatos.sandbox.ui.BootView;
 import org.bharatos.sandbox.ui.HomeShellView;
+import org.bharatos.sandbox.ui.ImageUploadGateView;
 import org.bharatos.sandbox.ui.LockScreenView;
 import org.bharatos.sandbox.ui.Theme;
 import org.bharatos.sandbox.ui.apps.AppSandboxView;
@@ -28,14 +30,15 @@ import org.bharatos.sandbox.ui.apps.TerminalView;
 import org.bharatos.sandbox.ui.apps.VaultFilesView;
 
 /**
- * MainActivity hosting the sandboxed Bharat-OS runtime.
- * Enforces FLAG_SECURE, verified boot flow, PBKDF2 lock screen, and auto-lock on backgrounding.
+ * Pure Bharat-OS Emulator Activity.
+ * First launch ALWAYS requires uploading an OS .img or .zip bundle before booting.
  */
 public final class MainActivity extends Activity {
     private static final int REQ_PICK_IMAGE = 4001;
 
     private BharatKernel kernel;
     private FrameLayout root;
+    private ImageUploadGateView activeGateView;
     private ImageRunnerView activeImageView;
     private boolean inSubApp = false;
     private boolean launchingExternal = false;
@@ -51,7 +54,11 @@ public final class MainActivity extends Activity {
         root.setBackgroundColor(Theme.BG);
         setContentView(root);
 
-        showBoot();
+        if (!kernel.images.hasLoadedImage()) {
+            showUploadGate();
+        } else {
+            showBoot();
+        }
     }
 
     private void applyFlagSecure() {
@@ -63,12 +70,22 @@ public final class MainActivity extends Activity {
     }
 
     private void setScreen(View view) {
-        if (!(view instanceof ImageRunnerView)) {
-            activeImageView = null;
-        }
+        if (!(view instanceof ImageUploadGateView)) activeGateView = null;
+        if (!(view instanceof ImageRunnerView)) activeImageView = null;
         root.removeAllViews();
         root.addView(view, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+    }
+
+    private void showUploadGate() {
+        inSubApp = false;
+        booted = false;
+        kernel.lock();
+        activeGateView = new ImageUploadGateView(this, new Runnable() {
+            @Override
+            public void run() { openImagePicker(); }
+        });
+        setScreen(activeGateView);
     }
 
     private void showBoot() {
@@ -83,6 +100,10 @@ public final class MainActivity extends Activity {
     }
 
     private void showLock() {
+        if (!kernel.images.hasLoadedImage()) {
+            showUploadGate();
+            return;
+        }
         inSubApp = false;
         setScreen(new LockScreenView(this, kernel, new LockScreenView.Listener() {
             @Override
@@ -102,9 +123,7 @@ public final class MainActivity extends Activity {
         inSubApp = false;
         setScreen(new HomeShellView(this, kernel, new HomeShellView.LauncherListener() {
             @Override
-            public void onOpenApp(String appId) {
-                openApp(appId);
-            }
+            public void onOpenApp(String appId) { openApp(appId); }
 
             @Override
             public void onLock() {
@@ -145,15 +164,29 @@ public final class MainActivity extends Activity {
         if (requestCode == REQ_PICK_IMAGE && resultCode == RESULT_OK && data != null && data.getData() != null) {
             final Uri uri = data.getData();
             final String name = queryDisplayName(uri);
+            final boolean wasOnGate = (activeGateView != null);
+            if (activeGateView != null) {
+                activeGateView.setBusy(true);
+                activeGateView.setStatus("Inspecting & verifying " + name + "…", false);
+            }
             new Thread(new Runnable() {
                 @Override
                 public void run() {
-                    final String res = kernel.images.importImageUri(uri, name);
+                    final ImageManager.ImportResult res = kernel.images.importImageUri(uri, name);
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
-                            if (activeImageView != null) {
-                                activeImageView.appendExternalResult(res);
+                            if (wasOnGate && activeGateView != null) {
+                                activeGateView.setBusy(false);
+                                if (res.success) {
+                                    activeGateView.setStatus(res.message, false);
+                                    Toast.makeText(MainActivity.this, "OS Image Loaded — Booting…", Toast.LENGTH_SHORT).show();
+                                    showBoot();
+                                } else {
+                                    activeGateView.setStatus(res.message, true);
+                                }
+                            } else if (activeImageView != null) {
+                                activeImageView.appendExternalResult(res.message, res.success);
                             }
                         }
                     });
@@ -176,10 +209,18 @@ public final class MainActivity extends Activity {
         kernel.markRunning(id, true);
         switch (id) {
             case "image":
-                activeImageView = new ImageRunnerView(this, kernel, back, new Runnable() {
-                    @Override
-                    public void run() { openImagePicker(); }
-                });
+                activeImageView = new ImageRunnerView(this, kernel, back,
+                        new Runnable() {
+                            @Override
+                            public void run() { openImagePicker(); }
+                        },
+                        new Runnable() {
+                            @Override
+                            public void run() {
+                                Toast.makeText(MainActivity.this, "OS image unmounted", Toast.LENGTH_SHORT).show();
+                                showUploadGate();
+                            }
+                        });
                 setScreen(activeImageView);
                 break;
             case "vault":
@@ -195,8 +236,9 @@ public final class MainActivity extends Activity {
                 setScreen(new SecurityCenterView(this, kernel, back, new Runnable() {
                     @Override
                     public void run() {
-                        Toast.makeText(MainActivity.this, "Bharat-OS shredded & reset", Toast.LENGTH_LONG).show();
-                        showLock();
+                        kernel.images.unloadImage();
+                        Toast.makeText(MainActivity.this, "Vault & OS image wiped", Toast.LENGTH_LONG).show();
+                        showUploadGate();
                     }
                 }));
                 break;
@@ -244,6 +286,10 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         launchingExternal = false;
+        if (!kernel.images.hasLoadedImage()) {
+            if (activeGateView == null) showUploadGate();
+            return;
+        }
         if (booted && !kernel.isUnlocked()) {
             showLock();
         }
