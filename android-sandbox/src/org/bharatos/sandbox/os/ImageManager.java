@@ -85,27 +85,52 @@ public final class ImageManager {
     public synchronized ImportResult importImageUri(Uri uri, String displayName) {
         String name = (displayName == null || displayName.trim().isEmpty()) ? "image.img" : displayName.trim();
         String lower = name.toLowerCase(Locale.US);
-        // Clean staging before attempting new import
-        File tempImg = new File(imageStoreDir, "pending.img");
-        File tempRootfs = new File(ctx.getNoBackupFilesDir(), "bharatos_rootfs_tmp");
-        deleteRecursive(tempRootfs);
-        tempRootfs.mkdirs();
-        if (tempImg.exists()) tempImg.delete();
+
+        File baseDir = ctx.getNoBackupFilesDir();
+        File stagingDir = new File(baseDir, "bharatos_staging");
+        File tempImg = new File(stagingDir, "pending.img");
+        File tempRootfs = new File(stagingDir, "rootfs_tmp");
 
         try {
-            if (lower.endsWith(".zip")) {
-                return importZip(uri, name, tempImg, tempRootfs);
+            ensureDir(imageStoreDir);
+            ensureDir(rootfsDir);
+            deleteRecursive(stagingDir);
+            ensureDir(stagingDir);
+            ensureDir(tempRootfs);
+
+            boolean looksLikeZip = lower.endsWith(".zip") || isZipUri(uri);
+            if (looksLikeZip) {
+                return importZip(uri, name, tempImg, tempRootfs, stagingDir);
             } else {
-                return importRawImg(uri, name, tempImg);
+                return importRawImg(uri, name, tempImg, stagingDir);
             }
         } catch (Exception e) {
-            if (tempImg.exists()) tempImg.delete();
-            deleteRecursive(tempRootfs);
+            deleteRecursive(stagingDir);
             return new ImportResult(false, "Import error: " + e.getMessage());
         }
     }
 
-    private ImportResult importRawImg(Uri uri, String name, File tempImg) throws Exception {
+    private boolean isZipUri(Uri uri) {
+        try {
+            String mime = ctx.getContentResolver().getType(uri);
+            if (mime != null && mime.toLowerCase(Locale.US).contains("zip")) {
+                return true;
+            }
+        } catch (Exception ignored) {
+        }
+        try (InputStream in = ctx.getContentResolver().openInputStream(uri)) {
+            if (in == null) return false;
+            byte[] magic = new byte[4];
+            int n = readFully(in, magic);
+            return n == 4 && magic[0] == 0x50 && magic[1] == 0x4B
+                    && (magic[2] == 0x03 || magic[2] == 0x05 || magic[2] == 0x07)
+                    && (magic[3] == 0x04 || magic[3] == 0x06 || magic[3] == 0x08);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private ImportResult importRawImg(Uri uri, String name, File tempImg, File stagingDir) throws Exception {
         String sha;
         try (InputStream in = ctx.getContentResolver().openInputStream(uri)) {
             if (in == null) return new ImportResult(false, "Could not open selected file.");
@@ -113,23 +138,20 @@ public final class ImageManager {
         }
         Ext4Inspector.SuperblockInfo sb = Ext4Inspector.inspectFile(tempImg);
         if (!sb.validExt4) {
-            tempImg.delete();
+            deleteRecursive(stagingDir);
             return new ImportResult(false,
                     "Rejected: '" + name + "' is NOT a valid ext4 .img (magic=" + sb.magicHex
                             + ").\nUpload bharat-os-arm64.img or bharat-os-arm64-v1.0.0.zip.");
         }
-        // Promote into active loaded slot
+        // Promote safely: tempImg is in bharatos_staging/, NOT inside imageStoreDir!
         deleteRecursive(rootfsDir);
+        ensureDir(rootfsDir);
         deleteRecursive(imageStoreDir);
-        rootfsDir.mkdirs();
-        imageStoreDir.mkdirs();
+        ensureDir(imageStoreDir);
         File finalImg = new File(imageStoreDir, "loaded.img");
-        if (!tempImg.renameTo(finalImg)) {
-            try (FileInputStream fis = new FileInputStream(tempImg)) {
-                copyStreamAndHash(fis, finalImg);
-            }
-            tempImg.delete();
-        }
+        moveFileSafely(tempImg, finalImg);
+        deleteRecursive(stagingDir);
+
         String pretty = "Bharat-OS (" + (sb.label.isEmpty() ? "ext4 image" : sb.label) + ")";
         prefs.edit()
                 .putBoolean("img_loaded", true)
@@ -148,7 +170,7 @@ public final class ImageManager {
         return new ImportResult(true, "Loaded valid ext4 image: " + name + "\n" + sb.summary);
     }
 
-    private ImportResult importZip(Uri uri, String name, File tempImg, File tempRootfs) throws Exception {
+    private ImportResult importZip(Uri uri, String name, File tempImg, File tempRootfs, File stagingDir) throws Exception {
         boolean foundImg = false;
         boolean foundRootfs = false;
         int rootfsCount = 0;
@@ -163,16 +185,17 @@ public final class ImageManager {
                 ZipEntry entry;
                 while ((entry = zis.getNextEntry()) != null) {
                     String entryName = new File(entry.getName()).getName();
+                    String entryLower = entryName.toLowerCase(Locale.US);
                     if (!entry.isDirectory()) {
-                        if (entryName.endsWith(".img")) {
+                        if (entryLower.endsWith(".img")) {
                             imgSha = copyStreamAndHash(zis, tempImg);
                             imgSize = tempImg.length();
                             sb = Ext4Inspector.inspectFile(tempImg);
                             foundImg = true;
-                        } else if ("rootfs.tar".equals(entryName)) {
+                        } else if ("rootfs.tar".equals(entryLower)) {
                             rootfsCount = extractTarSafely(zis, tempRootfs);
                             foundRootfs = rootfsCount > 0;
-                        } else if ("manifest.json".equals(entryName)) {
+                        } else if ("manifest.json".equals(entryLower)) {
                             manifestJson = readStreamLimited(zis, 64 * 1024);
                         }
                     }
@@ -182,14 +205,12 @@ public final class ImageManager {
         }
 
         if (!foundImg && !foundRootfs) {
-            if (tempImg.exists()) tempImg.delete();
-            deleteRecursive(tempRootfs);
+            deleteRecursive(stagingDir);
             return new ImportResult(false,
                     "Rejected: '" + name + "' contains neither an ext4 .img nor rootfs.tar.");
         }
         if (foundImg && sb != null && !sb.validExt4) {
-            tempImg.delete();
-            deleteRecursive(tempRootfs);
+            deleteRecursive(stagingDir);
             return new ImportResult(false,
                     "Rejected: embedded .img is not a valid ext4 filesystem (magic=" + sb.magicHex + ").");
         }
@@ -201,8 +222,7 @@ public final class ImageManager {
             long expectedBytes = mo.optLong("payload_bytes", -1);
             if (!expectedSha.isEmpty()) {
                 if (!expectedSha.equalsIgnoreCase(imgSha) || (expectedBytes > 0 && expectedBytes != imgSize)) {
-                    tempImg.delete();
-                    deleteRecursive(tempRootfs);
+                    deleteRecursive(stagingDir);
                     return new ImportResult(false,
                             "Integrity FAILED: .img SHA-256/size does not match manifest.json!");
                 }
@@ -210,27 +230,24 @@ public final class ImageManager {
             }
         }
 
-        // Promote validated image and rootfs
+        // Promote validated image & rootfs safely from bharatos_staging/
         deleteRecursive(rootfsDir);
-        deleteRecursive(imageStoreDir);
-        imageStoreDir.mkdirs();
         if (foundRootfs) {
             if (!tempRootfs.renameTo(rootfsDir)) {
-                rootfsDir.mkdirs();
+                ensureDir(rootfsDir);
+                copyDirRecursive(tempRootfs, rootfsDir);
             }
         } else {
-            rootfsDir.mkdirs();
-            deleteRecursive(tempRootfs);
+            ensureDir(rootfsDir);
         }
+
+        deleteRecursive(imageStoreDir);
+        ensureDir(imageStoreDir);
         if (foundImg) {
             File finalImg = new File(imageStoreDir, "loaded.img");
-            if (!tempImg.renameTo(finalImg)) {
-                try (FileInputStream fis = new FileInputStream(tempImg)) {
-                    copyStreamAndHash(fis, finalImg);
-                }
-                tempImg.delete();
-            }
+            moveFileSafely(tempImg, finalImg);
         }
+        deleteRecursive(stagingDir);
 
         String pretty = "Bharat-OS (" + name + ")";
         File osRel = new File(rootfsDir, "etc/bharat-os/os-release");
@@ -466,7 +483,47 @@ public final class ImageManager {
         try { return Long.parseLong(s, 8); } catch (Exception e) { return 0; }
     }
 
+    private static void ensureDir(File d) throws java.io.IOException {
+        if (d == null) return;
+        if (d.exists() && !d.isDirectory()) {
+            if (!d.delete()) {
+                throw new java.io.IOException("Path exists as a file: " + d.getAbsolutePath());
+            }
+        }
+        if (!d.exists() && !d.mkdirs()) {
+            throw new java.io.IOException("Cannot create directory: " + d.getAbsolutePath());
+        }
+    }
+
+    private static void moveFileSafely(File src, File dst) throws Exception {
+        ensureDir(dst.getParentFile());
+        if (dst.exists()) dst.delete();
+        if (!src.renameTo(dst)) {
+            try (FileInputStream fis = new FileInputStream(src)) {
+                copyStreamAndHash(fis, dst);
+            }
+            src.delete();
+        }
+    }
+
+    private static void copyDirRecursive(File src, File dst) throws Exception {
+        ensureDir(dst);
+        File[] items = src.listFiles();
+        if (items == null) return;
+        for (File item : items) {
+            File target = new File(dst, item.getName());
+            if (item.isDirectory()) {
+                copyDirRecursive(item, target);
+            } else {
+                try (FileInputStream fis = new FileInputStream(item)) {
+                    copyStreamAndHash(fis, target);
+                }
+            }
+        }
+    }
+
     private static String copyStreamAndHash(InputStream in, File dst) throws Exception {
+        ensureDir(dst.getParentFile());
         MessageDigest md = MessageDigest.getInstance("SHA-256");
         byte[] buf = new byte[16384];
         try (FileOutputStream fos = new FileOutputStream(dst)) {
