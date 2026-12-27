@@ -8,7 +8,7 @@ import android.widget.TextView;
 
 /**
  * First-launch gate shown whenever no OS image (.img / .zip) is loaded.
- * Explicitly informs the user that this APK is only an emulator and contains NO OS.
+ * Pure upload-first emulator: zero OS image embedded inside this APK.
  */
 public final class ImageUploadGateView extends LinearLayout {
     private final TextView statusTv;
@@ -19,15 +19,15 @@ public final class ImageUploadGateView extends LinearLayout {
         setOrientation(VERTICAL);
         setGravity(Gravity.CENTER_HORIZONTAL);
         setBackgroundColor(Theme.BG);
-        setPadding(Theme.dp(ctx, 24), Theme.dp(ctx, 42), Theme.dp(ctx, 24), Theme.dp(ctx, 28));
+        setPadding(Theme.dp(ctx, 24), Theme.dp(ctx, 40), Theme.dp(ctx, 24), Theme.dp(ctx, 28));
 
         addView(Theme.tricolorBar(ctx, 3));
 
         View topSpace = new View(ctx);
         addView(topSpace, new LayoutParams(1, Theme.dp(ctx, 28)));
 
-        addView(Theme.pill(ctx, "NO OS INSTALLED  •  PURE EMULATOR",
-                Theme.withAlpha(Theme.WARNING, 38), Theme.WARNING));
+        addView(Theme.pill(ctx, "NO OS INSTALLED  •  EMULATOR v4.0",
+                Theme.withAlpha(Theme.WARNING, 36), Theme.WARNING));
 
         TextView title = Theme.label(ctx, "Bharat-OS Emulator", 28, Theme.TEXT, true);
         title.setGravity(Gravity.CENTER);
@@ -36,7 +36,7 @@ public final class ImageUploadGateView extends LinearLayout {
         addView(title, tLp);
 
         TextView sub = Theme.label(ctx,
-                "This APK contains NO operating system.\nUpload a Bharat-OS .img or .zip bundle to mount, verify, and boot it inside this sandbox.",
+                "Pure Linux-based OS loader & Android APK workspace.\nUpload a Bharat-OS .img or .zip bundle to boot.",
                 13, Theme.MUTED, false);
         sub.setGravity(Gravity.CENTER);
         LayoutParams sLp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
@@ -44,16 +44,18 @@ public final class ImageUploadGateView extends LinearLayout {
         addView(sub, sLp);
 
         LinearLayout infoCard = Theme.card(ctx);
+        infoCard.setBackground(Theme.gradientCard(0xFF141E30, 0xFF0E1420, Theme.BORDER, 18, ctx));
         LayoutParams icLp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         icLp.topMargin = Theme.dp(ctx, 24);
-        icLp.bottomMargin = Theme.dp(ctx, 22);
-        infoCard.addView(Theme.label(ctx, "Supported Image Formats", 13.5f, Theme.SAFFRON, true));
+        icLp.bottomMargin = Theme.dp(ctx, 20);
+        infoCard.addView(Theme.label(ctx, "Supported Formats", 13.5f, Theme.SAFFRON, true));
         TextView lines = Theme.mono(ctx,
-                "• bharat-os-arm64-v1.0.0.zip (Recommended)\n"
-                        + "  Full ext4 .img + rootfs.tar + SHA-256 manifest\n\n"
-                        + "• bharat-os-arm64.img (Standalone ext4)\n"
-                        + "  Verifies ext4 superblock (magic 0xEF53) & label\n\n"
-                        + "Zero storage permission required (Android SAF picker).",
+                "• bharat-os-arm64-v2.0.0.zip (Recommended)\n"
+                        + "  Linux FHS rootfs.tar + ext4 .img + manifest\n\n"
+                        + "• bharat-os-arm64-v1.0.0.zip / .img\n"
+                        + "  Full ext4 superblock verify (magic 0xEF53)\n\n"
+                        + "Includes after boot: Control Center, Recents,\n"
+                        + "Linux Shell, APK Auditor & Installer, Vault.",
                 11, Theme.MUTED);
         LayoutParams lLp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         lLp.topMargin = Theme.dp(ctx, 8);

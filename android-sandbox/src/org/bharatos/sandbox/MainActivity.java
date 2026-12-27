@@ -11,6 +11,7 @@ import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 
+import org.bharatos.sandbox.os.ApkManager;
 import org.bharatos.sandbox.os.BharatKernel;
 import org.bharatos.sandbox.os.ImageManager;
 import org.bharatos.sandbox.ui.BharatWebViewActivity;
@@ -19,6 +20,7 @@ import org.bharatos.sandbox.ui.HomeShellView;
 import org.bharatos.sandbox.ui.ImageUploadGateView;
 import org.bharatos.sandbox.ui.LockScreenView;
 import org.bharatos.sandbox.ui.Theme;
+import org.bharatos.sandbox.ui.apps.ApkStoreView;
 import org.bharatos.sandbox.ui.apps.AppSandboxView;
 import org.bharatos.sandbox.ui.apps.CalculatorView;
 import org.bharatos.sandbox.ui.apps.FirewallView;
@@ -30,16 +32,19 @@ import org.bharatos.sandbox.ui.apps.TerminalView;
 import org.bharatos.sandbox.ui.apps.VaultFilesView;
 
 /**
- * Pure Bharat-OS Emulator Activity.
- * First launch ALWAYS requires uploading an OS .img or .zip bundle before booting.
+ * Bharat-OS v4.0 Emulator Activity.
+ * - Pure upload-first OS loader (zero bundled OS image).
+ * - Modern Android-style shell with Control Center, Recents, Linux rootfs console, & APK Manager.
  */
 public final class MainActivity extends Activity {
     private static final int REQ_PICK_IMAGE = 4001;
+    private static final int REQ_PICK_APK = 4002;
 
     private BharatKernel kernel;
     private FrameLayout root;
     private ImageUploadGateView activeGateView;
     private ImageRunnerView activeImageView;
+    private ApkStoreView activeApkView;
     private boolean inSubApp = false;
     private boolean launchingExternal = false;
     private boolean booted = false;
@@ -67,14 +72,19 @@ public final class MainActivity extends Activity {
         } else {
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
         }
+        if (root != null) root.setBackgroundColor(Theme.BG);
+        getWindow().setStatusBarColor(Theme.BG);
+        getWindow().setNavigationBarColor(Theme.BG);
     }
 
     private void setScreen(View view) {
         if (!(view instanceof ImageUploadGateView)) activeGateView = null;
         if (!(view instanceof ImageRunnerView)) activeImageView = null;
+        if (!(view instanceof ApkStoreView)) activeApkView = null;
         root.removeAllViews();
         root.addView(view, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        Theme.animateIn(view);
     }
 
     private void showUploadGate() {
@@ -83,7 +93,7 @@ public final class MainActivity extends Activity {
         kernel.lock();
         activeGateView = new ImageUploadGateView(this, new Runnable() {
             @Override
-            public void run() { openImagePicker(); }
+            public void run() { openPicker(REQ_PICK_IMAGE); }
         });
         setScreen(activeGateView);
     }
@@ -130,16 +140,28 @@ public final class MainActivity extends Activity {
                 kernel.lock();
                 showLock();
             }
+
+            @Override
+            public void onUnmountImage() {
+                Toast.makeText(MainActivity.this, "OS image unmounted", Toast.LENGTH_SHORT).show();
+                showUploadGate();
+            }
+
+            @Override
+            public void onThemeOrSecurityChanged() {
+                applyFlagSecure();
+                showHome();
+            }
         }));
     }
 
-    private void openImagePicker() {
+    private void openPicker(int requestCode) {
         launchingExternal = true;
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
         try {
-            startActivityForResult(intent, REQ_PICK_IMAGE);
+            startActivityForResult(intent, requestCode);
         } catch (Exception e) {
             launchingExternal = false;
             Toast.makeText(this, "No document picker available", Toast.LENGTH_SHORT).show();
@@ -161,9 +183,12 @@ public final class MainActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         launchingExternal = false;
-        if (requestCode == REQ_PICK_IMAGE && resultCode == RESULT_OK && data != null && data.getData() != null) {
-            final Uri uri = data.getData();
-            final String name = queryDisplayName(uri);
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+
+        final Uri uri = data.getData();
+        final String name = queryDisplayName(uri);
+
+        if (requestCode == REQ_PICK_IMAGE) {
             final boolean wasOnGate = (activeGateView != null);
             if (activeGateView != null) {
                 activeGateView.setBusy(true);
@@ -179,6 +204,7 @@ public final class MainActivity extends Activity {
                             if (wasOnGate && activeGateView != null) {
                                 activeGateView.setBusy(false);
                                 if (res.success) {
+                                    kernel.log("IMG", "Loaded " + name);
                                     activeGateView.setStatus(res.message, false);
                                     Toast.makeText(MainActivity.this, "OS Image Loaded — Booting…", Toast.LENGTH_SHORT).show();
                                     showBoot();
@@ -190,6 +216,31 @@ public final class MainActivity extends Activity {
                             }
                         }
                     });
+                }
+            }).start();
+        } else if (requestCode == REQ_PICK_APK) {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        final ApkManager.ApkRecord rec = kernel.apks.importAndAuditApk(uri, name);
+                        kernel.log("APK", "Audited " + rec.packageName + " (risk=" + rec.riskLevel + ")");
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                Toast.makeText(MainActivity.this,
+                                        "Audited " + rec.label + " • Risk: " + rec.riskLevel, Toast.LENGTH_SHORT).show();
+                                if (activeApkView != null) activeApkView.refresh();
+                            }
+                        });
+                    } catch (final Exception e) {
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                Toast.makeText(MainActivity.this, "APK Error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                            }
+                        });
+                    }
                 }
             }).start();
         }
@@ -208,11 +259,18 @@ public final class MainActivity extends Activity {
         inSubApp = true;
         kernel.markRunning(id, true);
         switch (id) {
+            case "apks":
+                activeApkView = new ApkStoreView(this, kernel, back, new Runnable() {
+                    @Override
+                    public void run() { openPicker(REQ_PICK_APK); }
+                });
+                setScreen(activeApkView);
+                break;
             case "image":
                 activeImageView = new ImageRunnerView(this, kernel, back,
                         new Runnable() {
                             @Override
-                            public void run() { openImagePicker(); }
+                            public void run() { openPicker(REQ_PICK_IMAGE); }
                         },
                         new Runnable() {
                             @Override
@@ -292,6 +350,8 @@ public final class MainActivity extends Activity {
         }
         if (booted && !kernel.isUnlocked()) {
             showLock();
+        } else if (activeApkView != null) {
+            activeApkView.refresh();
         }
     }
 

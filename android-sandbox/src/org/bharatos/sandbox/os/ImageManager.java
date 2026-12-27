@@ -280,8 +280,10 @@ public final class ImageManager {
                 "Loaded " + name + " (" + rootfsCount + " rootfs files)\n" + verifyStatus);
     }
 
+    private String cwd = "/";
+
     /**
-     * Executes safe sandboxed shell commands directly against the UPLOADED image's rootfs.
+     * Executes stateful sandboxed Linux FHS shell commands directly against the UPLOADED image's rootfs.
      */
     public String runRootfsCommand(String rawLine) {
         String line = rawLine == null ? "" : rawLine.trim();
@@ -292,17 +294,92 @@ public final class ImageManager {
 
         switch (cmd) {
             case "help":
-                return "Commands (running on uploaded OS image):\n"
-                        + "  img               Show loaded .img/.zip ext4 metadata & SHA-256\n"
-                        + "  os-release        Read /etc/bharat-os/os-release from uploaded image\n"
-                        + "  policy            Read /etc/bharat-os/policy.json\n"
-                        + "  a53               Read /etc/bharat-os/a53x-profile.json\n"
-                        + "  ls [path]         List directory inside mounted rootfs\n"
-                        + "  cat <path>        Read file inside mounted rootfs\n"
-                        + "  write <f> <txt>   Write file to /home/bharat/<f> inside rootfs\n"
+                return "Bharat-OS Linux Shell (mounted uploaded image):\n"
+                        + "  uname [-a]        OS & ARM64 host kernel info\n"
+                        + "  whoami / id       Current sandbox user identity\n"
+                        + "  pwd / cd <dir>    Navigate mounted Linux rootfs\n"
+                        + "  ls [path]         List directory inside rootfs\n"
+                        + "  cat <path>        Read file inside rootfs\n"
+                        + "  head <path>       First 10 lines of a file\n"
+                        + "  grep <pat> <file> Search text inside a rootfs file\n"
+                        + "  mkdir <dir>       Create directory inside rootfs\n"
+                        + "  touch <file>      Create empty file inside rootfs\n"
+                        + "  write <f> <txt>   Write file to /home/bharat/<f>\n"
+                        + "  rm <path>         Remove file inside rootfs\n"
+                        + "  echo <text>       Print text\n"
+                        + "  env / free / df   Environment, memory & image stats\n"
+                        + "  img               Loaded .img/.zip ext4 metadata & SHA-256\n"
+                        + "  os-release        /etc/bharat-os/os-release\n"
+                        + "  policy / a53      Security policy & Galaxy A53 profile\n"
                         + "  sha256 <text>     Compute SHA-256 digest\n"
-                        + "  date              UTC timestamp\n"
-                        + "  clear             Clear console";
+                        + "  date / clear      UTC time / clear console";
+            case "uname":
+                String rel = System.getProperty("os.version", "Linux");
+                String arch = System.getProperty("os.arch", "aarch64");
+                return "Linux bharat-os " + rel + " #1 SMP PREEMPT " + arch
+                        + " Bharat-OS/" + BharatKernel.OS_VERSION;
+            case "whoami":
+                return "bharat";
+            case "id":
+                return "uid=1000(bharat) gid=1000(bharat) groups=1000(bharat),3003(inet) context=u:r:bharat_sandbox:s0";
+            case "pwd":
+                return cwd;
+            case "cd":
+                return changeDir(arg.isEmpty() ? "/home/bharat" : arg);
+            case "ls":
+                return listRootfsDir(resolveRel(arg.isEmpty() ? "." : arg));
+            case "cat":
+                if (arg.isEmpty()) return "usage: cat <path>";
+                return readRootfsFile(resolveRel(arg));
+            case "head": {
+                if (arg.isEmpty()) return "usage: head <path>";
+                String txt = readRootfsFile(resolveRel(arg));
+                String[] lines = txt.split("\n");
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < Math.min(10, lines.length); i++) {
+                    if (i > 0) sb.append('\n');
+                    sb.append(lines[i]);
+                }
+                return sb.toString();
+            }
+            case "grep": {
+                String[] gp = arg.split("\\s+", 2);
+                if (gp.length < 2) return "usage: grep <pattern> <file>";
+                String txt = readRootfsFile(resolveRel(gp[1]));
+                String pat = gp[0].toLowerCase(Locale.US);
+                StringBuilder sb = new StringBuilder();
+                for (String l : txt.split("\n")) {
+                    if (l.toLowerCase(Locale.US).contains(pat)) {
+                        if (sb.length() > 0) sb.append('\n');
+                        sb.append(l);
+                    }
+                }
+                return sb.length() == 0 ? "(no matches)" : sb.toString();
+            }
+            case "mkdir":
+                return makeDir(resolveRel(arg));
+            case "touch":
+                return touchFile(resolveRel(arg));
+            case "rm":
+                return removePath(resolveRel(arg));
+            case "echo":
+                return arg;
+            case "env":
+                return "USER=bharat\nHOME=/home/bharat\nPWD=" + cwd
+                        + "\nSHELL=/bin/bharatsh\nOS=Bharat-OS\nDEVICE=Samsung-Galaxy-A53-5G\nLANG=en_IN.UTF-8";
+            case "free": {
+                Runtime rt = Runtime.getRuntime();
+                long totalKb = rt.totalMemory() / 1024;
+                long freeKb = rt.freeMemory() / 1024;
+                return String.format(Locale.US, "              total    used    free\nJVM Heap:  %6dK %6dK %6dK",
+                        totalKb, totalKb - freeKb, freeKb);
+            }
+            case "df":
+                return String.format(Locale.US,
+                        "Filesystem      Size    Label       Magic\n%-15s %4dMB  %-10s  %s",
+                        getLoadedFileName(), getLoadedSizeBytes() / (1024 * 1024),
+                        getLoadedLabel().isEmpty() ? "-" : getLoadedLabel(),
+                        getLoadedMagic().isEmpty() ? "-" : getLoadedMagic());
             case "img":
                 return "File   : " + getLoadedFileName() + " (" + getLoadedSourceType() + ")\n"
                         + "OS     : " + getLoadedOsPrettyName() + "\n"
@@ -319,11 +396,6 @@ public final class ImageManager {
                 return readRootfsFile("/etc/bharat-os/policy.json");
             case "a53":
                 return readRootfsFile("/etc/bharat-os/a53x-profile.json");
-            case "ls":
-                return listRootfsDir(arg.isEmpty() ? "/" : arg);
-            case "cat":
-                if (arg.isEmpty()) return "usage: cat <path>";
-                return readRootfsFile(arg);
             case "write":
                 return writeHomeFile(arg);
             case "sha256":
@@ -331,7 +403,66 @@ public final class ImageManager {
             case "date":
                 return new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).format(new Date());
             default:
-                return "sh: unknown command '" + cmd + "' (try 'help')";
+                return "bharatsh: command not found: " + cmd + " (try 'help')";
+        }
+    }
+
+    private String resolveRel(String p) {
+        if (p == null || p.isEmpty() || ".".equals(p)) return cwd;
+        if (p.startsWith("/")) return p;
+        return (cwd.equals("/") ? "" : cwd) + "/" + p;
+    }
+
+    private String changeDir(String targetPath) {
+        if (!hasRootfsExtracted()) return "Upload .zip bundle to navigate rootfs directories.";
+        try {
+            File target = safeResolve(resolveRel(targetPath));
+            if (!target.exists() || !target.isDirectory()) return "cd: not a directory: " + targetPath;
+            File base = rootfsDir.getCanonicalFile();
+            String rel = target.getPath().equals(base.getPath()) ? "/"
+                    : target.getPath().substring(base.getPath().length());
+            cwd = rel.isEmpty() ? "/" : rel;
+            return cwd;
+        } catch (Exception e) {
+            return "cd: " + e.getMessage();
+        }
+    }
+
+    private String makeDir(String vpath) {
+        if (!hasRootfsExtracted()) return "Upload .zip bundle first.";
+        if (vpath == null || vpath.isEmpty()) return "usage: mkdir <dir>";
+        try {
+            File d = safeResolve(vpath);
+            ensureDir(d);
+            return "created " + vpath;
+        } catch (Exception e) {
+            return "mkdir: " + e.getMessage();
+        }
+    }
+
+    private String touchFile(String vpath) {
+        if (!hasRootfsExtracted()) return "Upload .zip bundle first.";
+        if (vpath == null || vpath.isEmpty()) return "usage: touch <file>";
+        try {
+            File f = safeResolve(vpath);
+            ensureDir(f.getParentFile());
+            if (!f.exists()) f.createNewFile();
+            return "touched " + vpath;
+        } catch (Exception e) {
+            return "touch: " + e.getMessage();
+        }
+    }
+
+    private String removePath(String vpath) {
+        if (!hasRootfsExtracted()) return "Upload .zip bundle first.";
+        if (vpath == null || vpath.equals("/") || vpath.isEmpty()) return "rm: refusing to remove root";
+        try {
+            File f = safeResolve(vpath);
+            if (!f.exists()) return "rm: not found: " + vpath;
+            deleteRecursive(f);
+            return "removed " + vpath;
+        } catch (Exception e) {
+            return "rm: " + e.getMessage();
         }
     }
 

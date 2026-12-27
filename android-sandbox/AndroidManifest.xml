@@ -1,21 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.bharatos.sandbox"
-    android:versionCode="4"
-    android:versionName="3.0.1">
+    android:versionCode="5"
+    android:versionName="4.0.0">
 
     <uses-sdk
         android:minSdkVersion="26"
         android:targetSdkVersion="35" />
 
     <!--
-        Bharat-OS Emulator Minimal Permission Posture (Default-Deny):
-        - NO OS bundled inside this APK. User uploads .img/.zip via SAF (zero storage perms).
+        Bharat-OS Emulator v4.0 Minimal Permission Posture:
+        - NO OS bundled inside this APK. Upload .img/.zip via SAF (zero storage perms).
         - NO contacts, SMS, call log, camera, mic, location, external storage, or QUERY_ALL_PACKAGES.
-        - INTERNET is declared ONLY for the optional isolated Bharat Private Browser,
-          strictly gated by FirewallEngine and disabled by default until user enables it.
+        - INTERNET: optional isolated Bharat Private Browser (gated by Firewall kill-switch).
+        - REQUEST_INSTALL_PACKAGES: strictly for user-initiated APK installation via Android Package Installer.
     -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:label="@string/app_name"
@@ -50,5 +51,12 @@
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.BharatOS" />
+
+        <!-- Strict read-only provider serving staged .apk files to Android Package Installer only -->
+        <provider
+            android:name=".os.ApkFileProvider"
+            android:authorities="org.bharatos.sandbox.apkprovider"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

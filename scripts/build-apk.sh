@@ -14,7 +14,7 @@ SDK_ROOT="${ANDROID_HOME:-/opt/android-sdk}"
 BUILD_TOOLS="$SDK_ROOT/build-tools/35.0.0"
 ANDROID_JAR="$SDK_ROOT/platforms/android-35/android.jar"
 
-OUT_APK="$DIST_DIR/BharatOS-Emulator-v3.0.1-arm64-a53.apk"
+OUT_APK="$DIST_DIR/BharatOS-Emulator-v4.0-arm64-a53.apk"
 
 echo "[Bharat-OS Emulator] Cleaning build workspace..."
 rm -rf "$BUILD_DIR"
@@ -84,11 +84,18 @@ cat > "$DIST_DIR/build-info.json" <<EOF
 {
   "artifact": "$(basename "$OUT_APK")",
   "package": "org.bharatos.sandbox",
-  "versionName": "3.0.1",
-  "versionCode": 4,
+  "versionName": "4.0.0",
+  "versionCode": 5,
   "mode": "pure-emulator-upload-first",
   "containsBundledOS": false,
-  "fix": "Fixed pending.img ENOENT when promoting staged .img/.zip imports",
+  "features": [
+    "Modern AMOLED/Slate UI with 120Hz animations",
+    "Control Center (Quick Settings) & Live Activity Feed",
+    "Recent Tasks App Switcher & System Nav Bar",
+    "Real APK Manager (Audit, Permissions, ARM64 check, Install, Launch)",
+    "Full stateful Linux FHS rootfs shell",
+    "Fixed pending.img ENOENT staging bug"
+  ],
   "minSdk": 26,
   "targetSdk": 35,
   "targetDevice": "Samsung Galaxy A53 5G (SM-A536B/E, Exynos 1280, arm64-v8a)",
