@@ -1,0 +1,64 @@
+
+================================================================
+  BHARAT-OS REAL ARM64 LINUX OPERATING SYSTEM (PID 1 INIT)
+================================================================
+[KERN] Linux version 7.3.11-0-virt (buildozer@build-3-25-aarch64) (cc (Alpine 15.2.0) 15.2.0, GNU ld (GNU Binutils) 2.45.1) #1-Alpine SMP PREEMPT_DYNAMIC 2026-12-23 12:38:31
+[PID1] Running real init as PID 1 (UID 0)
+[SEC ] Hardening sysctls applied: 9/9 (kptr_restrict=2, dmesg_restrict=1)
+[DISK] Mounted /dev/vda (ext4, BHARAT_OS) at /mnt/bharat
+[USER] Starting real Alpine musl/BusyBox shell on /dev/console...
+================================================================
+
+/bin/sh: can't access tty; job control turned off
+bharat-os:/# [6nuname -a
+Linux bharat-os 7.3.11-0-virt #1-Alpine SMP PREEMPT_DYNAMIC 2026-12-23 12:38:31 aarch64 Linux
+bharat-os:/# [6ncat /etc/os-release
+NAME="Bharat-OS"
+PRETTY_NAME="Bharat-OS 1.0 Real ARM64 Linux (Hardened)"
+ID=bharatos
+ID_LIKE=alpine
+VERSION="1.0.0"
+VERSION_ID="1.0.0"
+VERSION_CODENAME=indra-real
+ARCH=aarch64
+HOME_URL="https://github.com/khush-SecondTheCoddee/bharat-os"
+KERNEL_BASE="Linux-virt (ARM64)"
+bharat-os:/# [6ncat /proc/sys/kernel/kptr_restrict
+2
+bharat-os:/# [6ncat /proc/sys/kernel/dmesg_restrict
+1
+bharat-os:/# [6nls -la /mnt/bharat /mnt/bharat/home/bharat
+/mnt/bharat:
+total 36
+drwxr-xr-x    7 root     root          4096 Dec 27 06:04 [1;34m.[m
+drwxr-xr-x    3 1001     1001            60 Dec 27 06:04 [1;34m..[m
+drwxr-xr-x    3 1001     1001          4096 Dec 27 06:04 [1;34mdata[m
+drwxr-xr-x    3 1001     1001          4096 Dec 27 06:04 [1;34metc[m
+drwxr-xr-x    3 1001     1001          4096 Dec 27 06:04 [1;34mhome[m
+drwx------    2 root     root         16384 Dec 27 06:04 [1;34mlost+found[m
+drwxr-xr-x    3 1001     1001          4096 Dec 27 06:04 [1;34mvar[m
+
+/mnt/bharat/home/bharat:
+total 12
+drwxr-xr-x    2 1001     1001          4096 Dec 27 06:04 [1;34m.[m
+drwxr-xr-x    3 1001     1001          4096 Dec 27 06:04 [1;34m..[m
+-rw-r--r--    1 1001     1001            56 Dec 27 06:04 [0;0mWELCOME.txt[m
+bharat-os:/# [6ncat /mnt/bharat/home/bharat/WELCOME.txt
+Persistent ext4 disk mounted on /dev/vda -> /mnt/bharat
+bharat-os:/# [6nbharat-audit
+[AUDIT] Bharat-OS ARM64 Security Auditor (linux/arm64)
+  [PASS] OS Release Metadata              etc/bharat-os/os-release
+  [PASS] Cleartext HTTP Disabled          policy.json
+  [PASS] Tracker Blocking Enabled         policy.json
+  [WARN] Unprivileged Sandbox UID         uid=0
+[SCORE] 75/100
+bharat-os:/# [6nbharat-crypto encrypt-test
+PASS: AES-256-GCM round-trip verified (53B ciphertext)
+bharat-os:/# [6nip link
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+2: eth0: <BROADCAST,MULTICAST> mtu 1500 qdisc noop state DOWN qlen 1000
+    link/ether 52:54:00:12:34:56 brd ff:ff:ff:ff:ff:ff
+bharat-os:/# [6nexit
+[INIT] Syncing filesystems and powering off...
+[   17.605913] reboot: Power down
