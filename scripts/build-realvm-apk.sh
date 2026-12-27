@@ -104,7 +104,7 @@ cat > "$DIST_DIR/realvm-build-info.json" <<EOF
   "targetDevice": "Samsung Galaxy A53 5G (SM-A536B/E, Exynos 1280, arm64-v8a)",
   "sizeBytes": $SIZE_BYTES,
   "sha256": "$SHA256",
-  "signingSchemes": ["v1", "v2", "v3"]
+  "signingSchemes": ["v2", "v3"]
 }
 EOF
 
