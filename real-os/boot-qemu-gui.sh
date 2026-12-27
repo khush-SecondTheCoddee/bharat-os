@@ -25,8 +25,9 @@ for f in "$KERNEL" "$INITRD" "$DISK"; do
   fi
 done
 
-echo "[Bharat-OS VM] Starting ARM64 Linux 7.3.11 (RAM=${RAM_MB}M, CPUs=${CPUS})..."
-echo "  VNC GUI : 127.0.0.1:$((5900 + VNC_DISP))"
+echo "[Bharat-OS VM] Starting ARM64 Linux 7.3.11 + Native Desktop GUI (RAM=${RAM_MB}M, CPUs=${CPUS})..."
+echo "  VNC GUI : 127.0.0.1:$((5900 + VNC_DISP)) (1280x800 /dev/fb0)"
+echo "  Web GUI : http://127.0.0.1:8080"
 echo "  Serial  : 127.0.0.1:4444"
 echo "  QMP     : 127.0.0.1:4445"
 echo "  Network : QEMU SLIRP NAT (shared internet from main OS)"
@@ -37,6 +38,9 @@ exec qemu-system-aarch64 \
   -smp "$CPUS" \
   -m "$RAM_MB" \
   -device virtio-gpu-pci \
+  -device qemu-xhci \
+  -device usb-tablet \
+  -device usb-kbd \
   -display "vnc=127.0.0.1:${VNC_DISP}" \
   -serial "tcp:127.0.0.1:4444,server,nowait" \
   -qmp "tcp:127.0.0.1:4445,server,nowait" \
@@ -44,6 +48,6 @@ exec qemu-system-aarch64 \
   -kernel "$KERNEL" \
   -initrd "$INITRD" \
   -drive "file=$DISK,format=raw,if=virtio,id=hd0" \
-  -netdev "user,id=net0" \
+  -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:8080-:8080" \
   -device "virtio-net-device,netdev=net0" \
   -append "console=tty0 console=ttyAMA0 rdinit=/init quiet loglevel=4"

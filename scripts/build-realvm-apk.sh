@@ -14,7 +14,7 @@ SDK_ROOT="${ANDROID_HOME:-/opt/android-sdk}"
 BUILD_TOOLS="$SDK_ROOT/build-tools/35.0.0"
 ANDROID_JAR="$SDK_ROOT/platforms/android-35/android.jar"
 
-OUT_APK="$DIST_DIR/BharatOS-RealVM-v1.0-arm64-a53.apk"
+OUT_APK="$DIST_DIR/BharatOS-RealVM-v2.0-arm64-a53.apk"
 
 echo "[Bharat-OS RealVM] Cleaning build workspace..."
 rm -rf "$BUILD_DIR"
@@ -84,19 +84,20 @@ cat > "$DIST_DIR/realvm-build-info.json" <<EOF
 {
   "artifact": "$(basename "$OUT_APK")",
   "package": "org.bharatos.realvm",
-  "versionName": "1.0.0",
-  "versionCode": 1,
-  "mode": "real-qemu-vnc-serial-qmp-gui",
+  "versionName": "2.0.0",
+  "versionCode": 2,
+  "mode": "real-qemu-gui-plus-builtin-code-server",
   "containsBundledOS": false,
   "containsEmbeddedQemuBinary": false,
-  "executionEngine": "External real qemu-system-aarch64 (Termux on-device TCG or PC via adb reverse/LAN)",
+  "containsBuiltinCodeServer": true,
+  "executionEngine": "Built-in LocalCodeServer (127.0.0.1:8088) for apps/code + external qemu-system-aarch64 (Termux/PC) for full ARM64 Linux 7.3.11",
   "features": [
-    "Full-screen immersive sticky GUI (shortEdges cutout for Samsung Galaxy A53 5G)",
-    "Real VNC RFB 3.8 framebuffer client (virtio-gpu-pci, touch pointer, keyboard & combos)",
-    "Real bidirectional Serial TCP console (ttyAMA0, ANSI cleanup, quick Linux command chips)",
-    "Real QMP JSON hypervisor control (status, stop, cont, reset, powerdown, quit)",
-    "Shared host internet via QEMU SLIRP NAT (-netdev user,id=net0 + guest udhcpc DHCP)",
-    "1-tap Termux RUN_COMMAND launcher + copyable Termux & adb reverse commands",
+    "Full-screen immersive sticky GUI with 3 live modes: Studio (:8088), Linux Web (:8080), VNC 1280x800 (:5900)",
+    "Built-in pure-Java HTTP/1.1 LocalCodeServer (127.0.0.1:8088) with editable workspace & live request log",
+    "In-app Code tab: create/edit/save HTML/CSS/JS/sh files, Preview Live in WebView, Run in Linux bridge",
+    "Real VNC RFB 3.8 client for Bharat-OS 2.0 native /dev/fb0 desktop (/sbin/bharat-gui)",
+    "Real bidirectional Serial TCP console (ttyAMA0 :4444) + QMP JSON control (:4445)",
+    "Shared host internet via QEMU SLIRP NAT + hostfwd :8080 for Linux Web Desktop",
     "GitHub HTTPS downloader & SHA-256 verifier for bharat-os-real-* images"
   ],
   "minSdk": 26,

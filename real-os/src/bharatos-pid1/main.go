@@ -77,8 +77,8 @@ func main() {
 		}
 	}
 
-	// 4. Load real Linux virtio + ext4 + networking + GPU kernel modules
-	for _, mod := range []string{"af_packet", "virtio_mmio", "virtio_pci", "virtio_blk", "virtio_net", "virtio-gpu", "ext4"} {
+	// 4. Load real Linux virtio + ext4 + networking + GPU + USB input kernel modules
+	for _, mod := range []string{"af_packet", "virtio_mmio", "virtio_pci", "virtio_blk", "virtio_net", "virtio-gpu", "ext4", "xhci-pci", "usbhid", "hid-generic", "evdev"} {
 		_ = exec.Command("/sbin/modprobe", mod).Run()
 	}
 	diskMounted := false
@@ -113,10 +113,26 @@ func main() {
 		}
 	}
 
+	// 5b. Launch real native ARM64 framebuffer GUI (/dev/fb0) + Web Desktop (:8080)
+	guiStatus := "not installed"
+	if _, err := os.Stat("/sbin/bharat-gui"); err == nil {
+		guiCmd := exec.Command("/sbin/bharat-gui")
+		guiCmd.Env = []string{
+			"HOME=/root",
+			"PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/bin",
+			"HOSTNAME=bharat-os",
+		}
+		if err := guiCmd.Start(); err == nil {
+			guiStatus = fmt.Sprintf("running (pid %d) -> /dev/fb0 + :8080", guiCmd.Process.Pid)
+		} else {
+			guiStatus = "failed: " + err.Error()
+		}
+	}
+
 	// 6. Print real kernel boot banner
 	fmt.Println("")
 	fmt.Println("================================================================")
-	fmt.Println("  BHARAT-OS REAL ARM64 LINUX OPERATING SYSTEM (PID 1 INIT)")
+	fmt.Println("  BHARAT-OS 2.0 REAL ARM64 LINUX OPERATING SYSTEM (PID 1 INIT)")
 	fmt.Println("================================================================")
 	fmt.Printf("[KERN] %s\n", readTrim("/proc/version"))
 	fmt.Printf("[PID1] Running real init as PID %d (UID %d)\n", os.Getpid(), os.Getuid())
@@ -125,6 +141,7 @@ func main() {
 		readTrim("/proc/sys/kernel/kptr_restrict"),
 		readTrim("/proc/sys/kernel/dmesg_restrict"))
 	fmt.Printf("[NET ] %s\n", netStatus)
+	fmt.Printf("[GUI ] %s\n", guiStatus)
 	if diskMounted {
 		fmt.Println("[DISK] Mounted /dev/vda (ext4, BHARAT_OS) at /mnt/bharat")
 	} else {

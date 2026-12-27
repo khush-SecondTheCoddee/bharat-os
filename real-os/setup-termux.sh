@@ -23,13 +23,16 @@ done
 echo "[3/4] Verifying SHA-256 integrity..."
 sha256sum -c SHA256SUMS
 
-echo "[4/4] Launching Bharat-OS Real Linux VM (open BharatOS-RealVM app now!)..."
+echo "[4/4] Launching Bharat-OS 2.0 Real Linux + Desktop GUI + Web (:8080)..."
 exec qemu-system-aarch64 \
   -machine virt \
   -cpu cortex-a55 \
   -smp 2 \
   -m 1024M \
   -device virtio-gpu-pci \
+  -device qemu-xhci \
+  -device usb-tablet \
+  -device usb-kbd \
   -display vnc=127.0.0.1:0 \
   -serial tcp:127.0.0.1:4444,server,nowait \
   -qmp tcp:127.0.0.1:4445,server,nowait \
@@ -37,6 +40,6 @@ exec qemu-system-aarch64 \
   -kernel "$INSTALL_DIR/bharat-os-real-Image-arm64" \
   -initrd "$INSTALL_DIR/bharat-os-real-initramfs.cpio.gz" \
   -drive "file=$INSTALL_DIR/bharat-os-real-disk.img,format=raw,if=virtio,id=hd0" \
-  -netdev user,id=net0 \
+  -netdev user,id=net0,hostfwd=tcp:127.0.0.1:8080-:8080 \
   -device virtio-net-device,netdev=net0 \
   -append "console=tty0 console=ttyAMA0 rdinit=/init quiet loglevel=4"

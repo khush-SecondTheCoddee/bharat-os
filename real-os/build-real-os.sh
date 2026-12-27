@@ -57,7 +57,12 @@ echo "[4/6] Cross-compiling real Bharat-OS PID 1 init + static ARM64 ELF tools..
   cd "$REAL_DIR/src/bharatos-pid1"
   CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o "$INITRAMFS_DIR/sbin/bharatos-init" .
 )
+(
+  cd "$REAL_DIR/src/bharat-gui"
+  CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o "$INITRAMFS_DIR/sbin/bharat-gui" .
+)
 ln -sf /sbin/bharatos-init "$INITRAMFS_DIR/init"
+chmod 0755 "$INITRAMFS_DIR/sbin/bharatos-init" "$INITRAMFS_DIR/sbin/bharat-gui"
 
 (
   cd "$ROOT_DIR/image-builder"
