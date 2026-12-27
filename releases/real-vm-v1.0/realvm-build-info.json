@@ -1,0 +1,25 @@
+{
+  "artifact": "BharatOS-RealVM-v1.0-arm64-a53.apk",
+  "package": "org.bharatos.realvm",
+  "versionName": "1.0.0",
+  "versionCode": 1,
+  "mode": "real-qemu-vnc-serial-qmp-gui",
+  "containsBundledOS": false,
+  "containsEmbeddedQemuBinary": false,
+  "executionEngine": "External real qemu-system-aarch64 (Termux on-device TCG or PC via adb reverse/LAN)",
+  "features": [
+    "Full-screen immersive sticky GUI (shortEdges cutout for Samsung Galaxy A53 5G)",
+    "Real VNC RFB 3.8 framebuffer client (virtio-gpu-pci, touch pointer, keyboard & combos)",
+    "Real bidirectional Serial TCP console (ttyAMA0, ANSI cleanup, quick Linux command chips)",
+    "Real QMP JSON hypervisor control (status, stop, cont, reset, powerdown, quit)",
+    "Shared host internet via QEMU SLIRP NAT (-netdev user,id=net0 + guest udhcpc DHCP)",
+    "1-tap Termux RUN_COMMAND launcher + copyable Termux & adb reverse commands",
+    "GitHub HTTPS downloader & SHA-256 verifier for bharat-os-real-* images"
+  ],
+  "minSdk": 26,
+  "targetSdk": 35,
+  "targetDevice": "Samsung Galaxy A53 5G (SM-A536B/E, Exynos 1280, arm64-v8a)",
+  "sizeBytes": 45521,
+  "sha256": "45a9299624efcd162072972c2c77c4b866d06d49119bb4c4eb4eb8fd29beddce",
+  "signingSchemes": ["v1", "v2", "v3"]
+}

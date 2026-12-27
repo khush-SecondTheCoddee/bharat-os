@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Background ring -->
+    <path
+        android:fillColor="#0B1220"
+        android:pathData="M0,0h108v108h-108z" />
+    <!-- Outer shield in metallic slate -->
+    <path
+        android:fillColor="#162236"
+        android:strokeColor="#FF9933"
+        android:strokeWidth="2.8"
+        android:pathData="M54,18 L82,29 L82,53 C82,71 69,84 54,91 C39,84 26,71 26,53 L26,29 Z" />
+    <!-- Tricolor accent bands inside shield -->
+    <path
+        android:fillColor="#FF9933"
+        android:pathData="M34,34 L74,34 L74,44 L34,44 Z" />
+    <path
+        android:fillColor="#F4F7FB"
+        android:pathData="M34,44 L74,44 L74,56 L34,56 Z" />
+    <path
+        android:fillColor="#138808"
+        android:pathData="M34,56 L74,56 L74,66 C69,73 62,78 54,82 C46,78 39,73 34,66 Z" />
+    <!-- Ashoka Chakra emblem -->
+    <path
+        android:fillColor="#0B3B91"
+        android:pathData="M54,45.5 A4.5,4.5 0 1,1 53.99,45.5 Z" />
+    <path
+        android:fillColor="#F4F7FB"
+        android:pathData="M54,47.5 A2.5,2.5 0 1,1 53.99,47.5 Z" />
+    <path
+        android:fillColor="#0B3B91"
+        android:pathData="M54,48.8 A1.2,1.2 0 1,1 53.99,48.8 Z" />
+</vector>

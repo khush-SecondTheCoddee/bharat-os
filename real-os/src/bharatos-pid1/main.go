@@ -77,8 +77,8 @@ func main() {
 		}
 	}
 
-	// 4. Load real Linux virtio + ext4 kernel modules & mount persistent disk (/dev/vda)
-	for _, mod := range []string{"virtio_mmio", "virtio_pci", "virtio_blk", "virtio_net", "ext4"} {
+	// 4. Load real Linux virtio + ext4 + networking + GPU kernel modules
+	for _, mod := range []string{"af_packet", "virtio_mmio", "virtio_pci", "virtio_blk", "virtio_net", "virtio-gpu", "ext4"} {
 		_ = exec.Command("/sbin/modprobe", mod).Run()
 	}
 	diskMounted := false
@@ -97,8 +97,21 @@ func main() {
 		}
 	}
 
-	// 5. Bring up loopback interface using real BusyBox ip applet
+	// 5. Bring up loopback & eth0 and fetch real IP/DNS from main OS via DHCP (QEMU SLIRP NAT)
 	_ = exec.Command("/bin/busybox", "ip", "link", "set", "lo", "up").Run()
+	netStatus := "offline (no eth0)"
+	if _, err := os.Stat("/sys/class/net/eth0"); err == nil {
+		_ = exec.Command("/bin/busybox", "ip", "link", "set", "eth0", "up").Run()
+		if err := exec.Command("/sbin/udhcpc", "-i", "eth0", "-n", "-q", "-t", "5", "-s", "/usr/share/udhcpc/default.script").Run(); err == nil {
+			if out, err := exec.Command("/bin/busybox", "ip", "-4", "-o", "addr", "show", "eth0").Output(); err == nil {
+				netStatus = strings.TrimSpace(string(out))
+			} else {
+				netStatus = "eth0 DHCP acquired"
+			}
+		} else {
+			netStatus = "eth0 up (DHCP pending)"
+		}
+	}
 
 	// 6. Print real kernel boot banner
 	fmt.Println("")
@@ -111,6 +124,7 @@ func main() {
 		applied, total,
 		readTrim("/proc/sys/kernel/kptr_restrict"),
 		readTrim("/proc/sys/kernel/dmesg_restrict"))
+	fmt.Printf("[NET ] %s\n", netStatus)
 	if diskMounted {
 		fmt.Println("[DISK] Mounted /dev/vda (ext4, BHARAT_OS) at /mnt/bharat")
 	} else {
